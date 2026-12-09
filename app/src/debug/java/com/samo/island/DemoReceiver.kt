@@ -65,6 +65,9 @@ class DemoReceiver : BroadcastReceiver() {
                     icon = c.getDrawable(R.drawable.ic_nav_arrow),
                     pkg = i.getStringExtra("pkg") ?: "com.google.android.apps.maps",
                     open = null,
+                    distance = i.getStringExtra("distance") ?: "200 m",
+                    eta = i.getStringExtra("eta") ?: "Arrive 11:15",
+                    instruction = i.getStringExtra("instruction") ?: "toward Flyebovägen",
                 )
             )
             "navgone" -> IslandBus.post(IslandEvent.NavGone("demo-nav"))

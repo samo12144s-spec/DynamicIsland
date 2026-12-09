@@ -55,7 +55,11 @@ class IslandView(context: Context) : FrameLayout(context) {
     var idleW: Int = px(Prefs.DEF_IW.toFloat())
     var idleH: Int = px(Prefs.DEF_IH.toFloat())
 
+    /** The bubble beside the island: what's next, as a round picture. */
+    data class Bubble(val icon: Drawable?, val round: Boolean, val tint: Int?)
+
     var tapAction: () -> Unit = {}
+    var bubbleAction: () -> Unit = {}
     var longAction: () -> Unit = {}
     var outsideAction: () -> Unit = {}
     var swipeUpAction: () -> Unit = {}
@@ -208,6 +212,15 @@ class IslandView(context: Context) : FrameLayout(context) {
         background = stackBg
         visibility = View.GONE
     }
+    private val bubbleIcon = ImageView(context)
+    private val bubble = FrameLayout(context).apply {
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.BLACK) }
+        visibility = View.GONE
+        addView(bubbleIcon, LayoutParams(MATCH, MATCH))
+        setOnClickListener { bubbleAction() }
+    }
+    private var bubbleOn = false
+
     /** A second, dimmer layer when 3 or more are waiting. */
     private val stack2Bg = GradientDrawable().apply { setColor(Color.parseColor("#232325")) }
     private val stack2 = View(context).apply {
@@ -287,6 +300,9 @@ class IslandView(context: Context) : FrameLayout(context) {
         addView(stack2, LayoutParams(idleW, idleH, Gravity.CENTER_HORIZONTAL))
         addView(stack, LayoutParams(idleW, idleH, Gravity.CENTER_HORIZONTAL))
         addView(pill, LayoutParams(idleW, idleH, Gravity.CENTER_HORIZONTAL))
+        addView(bubble, LayoutParams(px(34f), px(34f), Gravity.TOP or Gravity.END))
+        clipToPadding = false   // the bubble sits in the padding beside the island
+        clipChildren = false
         pill.setOnTouchListener { _, e -> gestures.onTouchEvent(e) }
         // Swipes around the dot (the widened touch area) count too.
         setOnTouchListener { _, e -> gestures.onTouchEvent(e) }
@@ -562,8 +578,54 @@ class IslandView(context: Context) : FrameLayout(context) {
         updatePadding()
     }
 
+    /** Shows [b] in the bubble beside the island (null hides it), popping in and out. */
+    fun setBubble(b: Bubble?) {
+        if (b == null) {
+            if (!bubbleOn) return
+            bubbleOn = false
+            bubble.animate().cancel()
+            bubble.animate().scaleX(0f).scaleY(0f).alpha(0f).setDuration(160).withEndAction {
+                if (!bubbleOn) { bubble.visibility = View.GONE; updatePadding() }
+            }.start()
+            return
+        }
+        val size = max(idleH, px(34f))
+        val lp = bubble.layoutParams as LayoutParams
+        lp.width = size; lp.height = size
+        lp.marginEnd = -(size + px(6f))
+        bubble.layoutParams = lp
+        bubbleIcon.setImageDrawable(b.icon?.mutate())
+        if (b.tint != null) bubbleIcon.setColorFilter(b.tint) else bubbleIcon.clearColorFilter()
+        if (b.round) {
+            bubbleIcon.scaleType = ImageView.ScaleType.CENTER_CROP
+            val pad = px(4f)
+            bubbleIcon.setPadding(pad, pad, pad, pad)
+            bubbleIcon.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setOval(pad, pad, view.width - pad, view.height - pad)
+                }
+            }
+            bubbleIcon.clipToOutline = true
+        } else {
+            bubbleIcon.scaleType = ImageView.ScaleType.FIT_CENTER
+            val pad = px(8f)
+            bubbleIcon.setPadding(pad, pad, pad, pad)
+            bubbleIcon.clipToOutline = false
+        }
+        if (!bubbleOn) {
+            bubbleOn = true
+            bubble.visibility = View.VISIBLE
+            bubble.scaleX = 0.3f; bubble.scaleY = 0.3f; bubble.alpha = 0f
+            bubble.animate().cancel()
+            bubble.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(120).setDuration(320)
+                .setInterpolator(OvershootInterpolator(1.6f)).start()
+            updatePadding()
+        }
+    }
+
     private fun updatePadding() {
-        val side = if (touchPad) px(44f) else 0
+        val size = max(idleH, px(34f))
+        val side = max(if (touchPad) px(44f) else 0, if (bubbleOn || bubble.visibility == View.VISIBLE) size + px(6f) else 0)
         val layers = when {
             stack2.visibility == View.VISIBLE -> px(14f)
             stack.visibility == View.VISIBLE -> px(7f)
@@ -629,6 +691,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         anim?.cancel()
         spin.pause()
         setStacked(0)
+        setBubble(null)
         stopMedia()
         liquid.stop()
         sBars.playing = false

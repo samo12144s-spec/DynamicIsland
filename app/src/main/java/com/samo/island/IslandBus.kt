@@ -77,6 +77,10 @@ sealed class IslandEvent {
         val icon: Drawable?,
         val pkg: String,
         val open: PendingIntent?,
+        /** Picked out of the texts above: "200 m", "Arrive 11:15", "toward Main St". */
+        val distance: String = "",
+        val eta: String = "",
+        val instruction: String = "",
     ) : IslandEvent()
 
     data class NavGone(val key: String) : IslandEvent()

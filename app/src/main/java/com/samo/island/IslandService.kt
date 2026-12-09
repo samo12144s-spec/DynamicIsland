@@ -41,29 +41,39 @@ class IslandService : AccessibilityService() {
     private var prefs: SharedPreferences? = null
     private val h = Handler(Looper.getMainLooper())
 
+    // ---------------- what's on the island ----------------
+
+    /**
+     * Everything that can be on the island at once. The one with [focusKey] is in the island,
+     * the next one sits in the bubble beside it; tapping opens them all as a stack of cards.
+     */
+    private sealed class Item(val key: String) {
+        class Note(val n: IslandEvent.Notif) : Item("n:${n.pkg}:${n.title}")
+        class Charge(val c: IslandEvent.Charging) : Item("charge")
+        class InCall(val c: IslandEvent.Call) : Item("call")
+        class Navi(val n: IslandEvent.Nav) : Item("nav")
+        object Torch : Item("torch")
+        class Music(val m: IslandEvent.Media) : Item("media")
+    }
+
     private var media: IslandEvent.Media? = null
-    private var temp: IslandEvent? = null      // notification / charging shown for a few seconds
-    private var expanded = false
-    private var receiverOn = false
-    private var foreground: String? = null    // package of the app on screen
-    private val activities = HashMap<String, Boolean>()
     private val notifs = ArrayList<IslandEvent.Notif>()   // recent notifications, newest first
-    private var idx = 0                                   // which one is on the island
+    private var charge: IslandEvent.Charging? = null       // shown for a few seconds after plugging in
     private var call: IslandEvent.Call? = null
-    private var callOpen = false     // in-call card expanded
     private var nav: IslandEvent.Nav? = null
-    private var navOpen = false
-    private val closeNav = Runnable { navOpen = false; render() }
+    private var focusKey: String? = null
+    private var open = false                 // expanded into cards
+    private var receiverOn = false
+    private var foreground: String? = null   // package of the app on screen
+    private val activities = HashMap<String, Boolean>()
 
     private val torches = HashMap<String, Boolean>()
     private var torchOn = false
-    /** Swiped away to the left: music / maps / call / flashlight stay as a dot until swiped back. */
+    /** Swiped away: music / maps / call / flashlight stay as a dot until swiped back. */
     private var hidden = false
-    private var torchOpen = false
     private var torchId: String? = null
     private var torchMax = 1          // brightness levels the flash supports (1 = on/off only)
     private var torchLevel = 1
-    private val closeTorch = Runnable { torchOpen = false; render() }
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
             torches[cameraId] = enabled
@@ -78,8 +88,6 @@ class IslandService : AccessibilityService() {
         }
     }
 
-    private val closeCall = Runnable { callOpen = false; render() }
-
     /** Redraws the call timer every second while a call is in progress. */
     private val callTick = object : Runnable {
         override fun run() {
@@ -87,12 +95,19 @@ class IslandService : AccessibilityService() {
         }
     }
 
-    private val clearTemp = Runnable {
-        temp = null; expanded = false; notifs.clear(); render()
+    private val clearNotifs = Runnable {
+        notifs.clear()
+        if (focusKey?.startsWith("n:") == true) { focusKey = null; open = false }
+        render()
     }
-    private val collapse = Runnable {
-        expanded = false
-        if (temp != null) h.postDelayed(clearTemp, 1500)
+    private val clearCharge = Runnable {
+        charge = null
+        if (focusKey == "charge") focusKey = null
+        render()
+    }
+    private val closeCards = Runnable {
+        open = false
+        if (notifs.isNotEmpty()) restartNotifTimer()
         render()
     }
 
@@ -118,32 +133,22 @@ class IslandService : AccessibilityService() {
 
         val v = IslandView(this)
         v.tapAction = { onTap() }
-        v.longAction = { openCurrent() }
+        v.longAction = { openFocus() }
+        v.bubbleAction = { moveFocus(1) }
         v.torchOffAction = {
             setTorch(false)
-            torchOpen = false; torchOn = false
-            h.removeCallbacks(closeTorch)
+            torchOn = false
+            if (focusKey == "torch") { open = false; focusKey = null }
             render()
         }
         v.torchLevelAction = { l ->
             setTorchLevel(l)
-            keepTorchOpen()
+            keepOpen()
         }
-        v.outsideAction = {
-            if (torchOpen) {
-                h.removeCallbacks(closeTorch); closeTorch.run()
-            } else if (navOpen) {
-                h.removeCallbacks(closeNav); closeNav.run()
-            } else if (callOpen) {
-                h.removeCallbacks(closeCall); closeCall.run()
-            } else if (expanded) {
-                h.removeCallbacks(collapse)
-                collapse.run()
-            }
-        }
-        // With several notifications open as a card: up / down flips through them.
-        v.swipeUpAction = { if (expanded && notifs.size > 1 && temp is IslandEvent.Notif) switchNotif(1, 0) else dismiss() }
-        v.swipeDownAction = { if (expanded && notifs.size > 1 && temp is IslandEvent.Notif) switchNotif(-1, 2) else onTap() }
+        v.outsideAction = { if (open) { h.removeCallbacks(closeCards); closeCards.run() } }
+        // Expanded: up / down flips through the stack. Small: up puts the island away.
+        v.swipeUpAction = { if (open) moveFocus(1, anim = 0) else swipeUp() }
+        v.swipeDownAction = { if (open) moveFocus(-1, anim = 2) else onTap() }
         v.swipeSideAction = { dir -> onSwipeSide(dir) }
         v.answerAction = { answerCall() }
         v.declineAction = { declineCall() }
@@ -156,7 +161,7 @@ class IslandService : AccessibilityService() {
                 } catch (e: Exception) {
                     openCall(c)
                 }
-                keepCallOpen()
+                keepOpen()
             }
         }
         v.prevAction = {
@@ -249,13 +254,7 @@ class IslandService : AccessibilityService() {
         if (!isActivity(pkg, cls)) return
         if (pkg == foreground) return
         foreground = pkg
-        if (call != null || nav != null) {
-            if (visibleNav() == null) navOpen = false
-            render()
-        } else if (media != null && temp == null) {
-            if (visibleMedia() == null) expanded = false
-            render()
-        }
+        if (call != null || nav != null || media != null) render()
     }
 
     override fun onInterrupt() {}
@@ -280,187 +279,188 @@ class IslandService : AccessibilityService() {
                 notifs.removeAll { it.pkg == e.pkg && it.title == e.title }
                 notifs.add(0, e)
                 while (notifs.size > MAX_NOTIFS) notifs.removeAt(notifs.size - 1)
-                idx = 0
-                showTemp(e, notifMs(e))
+                focusKey = Item.Note(e).key
+                open = false
+                h.removeCallbacks(closeCards)
+                restartNotifTimer()
+                render()
             }
-            is IslandEvent.Charging -> if (p.getBoolean(Prefs.CHARGE, true)) showTemp(e, 4000)
+            is IslandEvent.Charging -> if (p.getBoolean(Prefs.CHARGE, true)) {
+                charge = e
+                focusKey = "charge"
+                open = false
+                h.removeCallbacks(clearCharge)
+                h.postDelayed(clearCharge, 4000)
+                render()
+            }
             is IslandEvent.Media -> {
                 media = if (p.getBoolean(Prefs.MEDIA, true)) e else null
-                if (media == null && temp == null) expanded = false
                 render()
             }
             IslandEvent.MediaGone -> {
                 media = null
-                if (temp == null) expanded = false
                 render()
             }
             is IslandEvent.Call -> {
+                val wasRinging = call?.ringing == true
                 call = e
+                if (!e.ringing && (wasRinging || focusKey == null)) focusKey = "call"   // just answered
                 h.removeCallbacks(callTick)
                 if (!e.ringing) h.post(callTick) else render()
             }
+            is IslandEvent.CallGone -> if (call?.key == e.key) {
+                call = null
+                h.removeCallbacks(callTick)
+                render()
+            }
             is IslandEvent.Torch -> {
                 torchOn = e.on && p.getBoolean(Prefs.TORCH, true)
-                if (!torchOn) torchOpen = false
-                else if (e.demoMax > 0) { torchMax = e.demoMax; torchLevel = (e.demoMax + 1) / 2 }
-                else readTorch()
+                if (torchOn) {
+                    focusKey = "torch"
+                    if (e.demoMax > 0) { torchMax = e.demoMax; torchLevel = (e.demoMax + 1) / 2 } else readTorch()
+                }
                 render()
             }
             is IslandEvent.Nav -> {
+                if (nav == null) focusKey = "nav"   // navigation just started
                 nav = if (p.getBoolean(Prefs.NAV, true)) e else null
                 render()
             }
             is IslandEvent.NavGone -> if (nav?.key == e.key) {
                 nav = null
-                navOpen = false
-                h.removeCallbacks(closeNav)
-                render()
-            }
-            is IslandEvent.CallGone -> if (call?.key == e.key) {
-                call = null
-                callOpen = false
-                h.removeCallbacks(closeCall)
-                h.removeCallbacks(callTick)
                 render()
             }
         }
     }
 
-    private fun showTemp(e: IslandEvent, ms: Long) {
-        temp = e
-        expanded = false
-        h.removeCallbacks(clearTemp)
-        h.removeCallbacks(collapse)
-        h.postDelayed(clearTemp, ms)
-        render()
-    }
-
-    private fun onTap() {
-        if (hidden && temp == null && shownCall()?.ringing != true) {
-            hidden = false; render(); island?.slide(-1); return
-        }
-        val c = shownCall()
-        if (c != null && c.ringing) { openCall(c); return }
-        if (temp == null && c == null) {
-            val n = visibleNav()
-            if (n != null) {
-                // Navigation: tap shows the street, tap again opens the map.
-                if (navOpen) { openNav(n); return }
-                navOpen = true
-                h.removeCallbacks(closeNav); h.postDelayed(closeNav, 8000)
-                render()
-                return
-            }
-            if (torchOn) {
-                // Flashlight: tap opens the card with brightness and off; tap again closes it.
-                torchOpen = !torchOpen
-                if (torchOpen) keepTorchOpen() else h.removeCallbacks(closeTorch)
-                render()
-                return
-            }
-        }
-        if (c != null && temp == null) {
-            // In a call: tap opens the card with speaker / keypad / hang up, tap again closes it.
-            callOpen = !callOpen
-            if (callOpen) keepCallOpen() else h.removeCallbacks(closeCall)
-            render()
-            return
-        }
-        val t = temp
-        if (expanded) {
-            if (t is IslandEvent.Notif) { openCurrent(); return }
-            h.removeCallbacks(collapse); collapse.run()
-            return
-        }
-        if (t is IslandEvent.Notif || (t == null && visibleMedia() != null)) {
-            expanded = true
-            h.removeCallbacks(clearTemp)
-            keepOpen()
-            render()
-        }
-    }
-
-    private fun keepOpen() {
-        h.removeCallbacks(collapse)
-        h.postDelayed(collapse, 7000)
-    }
-
-    /** Swipe left / right on the island to flip through the recent notifications. */
-    /** Something lasting is on the island (not counting a ringing call or a passing notification). */
+    /** Lasting things (not passing notifications), whether or not they're swiped away. */
     private fun hasLasting() =
         shownCall()?.ringing == false || visibleNav() != null || torchOn || visibleMedia() != null
 
-    /** Swipe left: put the island away with an animation. Swipe right on the dot: bring it back. */
+    /** What's on the island now, in order: notifications, charging, call, maps, flashlight, music. */
+    private fun items(): List<Item> {
+        val list = ArrayList<Item>()
+        notifs.forEach { list.add(Item.Note(it)) }
+        charge?.let { list.add(Item.Charge(it)) }
+        if (!hidden) {
+            shownCall()?.takeIf { !it.ringing }?.let { list.add(Item.InCall(it)) }
+            visibleNav()?.let { list.add(Item.Navi(it)) }
+            if (torchOn) list.add(Item.Torch)
+            visibleMedia()?.let { list.add(Item.Music(it)) }
+        }
+        return list
+    }
+
+    private fun focusIndex(list: List<Item>): Int =
+        list.indexOfFirst { it.key == focusKey }.takeIf { it >= 0 } ?: 0
+
+    /** Next (+1) / previous (-1) thing in front; [anim] = slide direction (see IslandView.slide). */
+    private fun moveFocus(dir: Int, anim: Int = dir) {
+        val list = items()
+        if (list.size < 2) return
+        val i = (focusIndex(list) + dir + list.size) % list.size
+        focusKey = list[i].key
+        if (open) keepOpen() else if (notifs.isNotEmpty()) restartNotifTimer()
+        render()
+        island?.slide(anim)
+    }
+
+    private fun onTap() {
+        val ringing = shownCall()?.takeIf { it.ringing }
+        if (ringing != null) { openCall(ringing); return }
+        if (hidden && notifs.isEmpty() && charge == null) {
+            hidden = false; render(); island?.slide(-1); return
+        }
+        val list = items()
+        if (list.isEmpty()) return
+        if (!open) {
+            open = true
+            h.removeCallbacks(clearNotifs)   // notifications wait while you read them
+            keepOpen()
+            render()
+            return
+        }
+        // Tapping an open card: messages and maps open their app, the rest just close.
+        when (val f = list[focusIndex(list)]) {
+            is Item.Note -> openNote(f.n)
+            is Item.Navi -> openNav(f.n)
+            else -> { h.removeCallbacks(closeCards); closeCards.run() }
+        }
+    }
+
+    /** Closes the cards after a while without touching them. */
+    private fun keepOpen() {
+        h.removeCallbacks(closeCards)
+        h.postDelayed(closeCards, 9000)
+    }
+
+    private fun restartNotifTimer() {
+        h.removeCallbacks(clearNotifs)
+        val ms = notifs.firstOrNull()?.let { notifMs(it) } ?: NOTIF_MS
+        h.postDelayed(clearNotifs, ms)
+    }
+
+    /**
+     * Sideways. Several things: flip which one is in the island (they stay small).
+     * Just one: left puts the island away, right brings it back.
+     */
     private fun onSwipeSide(dir: Int) {
         if (shownCall()?.ringing == true) return
-        if (dir == 1) {
-            if (temp == null && (hidden || !hasLasting())) return
-            island?.slideAway()
-            if (temp != null) {
-                notifs.clear(); temp = null
-                h.removeCallbacks(clearTemp); h.removeCallbacks(collapse)
-            }
-            expanded = false; callOpen = false; navOpen = false
-            hidden = hasLasting()
-            render()
-        } else if (hidden) {
+        val list = items()
+        if (list.size > 1) { moveFocus(dir); return }
+        if (dir == 1) putAway() else if (hidden) {
             hidden = false
             render()
             island?.slide(-1)
         }
     }
 
-    /** Flip to the next (+1) / previous (-1) notification; [anim] = slide direction (see IslandView.slide). */
-    private fun switchNotif(dir: Int, anim: Int = dir) {
-        if (temp !is IslandEvent.Notif || notifs.size < 2) return
-        idx = (idx + dir + notifs.size) % notifs.size
-        temp = notifs[idx]
-        restartTimer()
-        render()
-        island?.slide(anim)
-    }
-
-    private fun restartTimer() {
-        h.removeCallbacks(clearTemp)
-        if (expanded) keepOpen() else h.postDelayed(clearTemp, (temp as? IslandEvent.Notif)?.let { notifMs(it) } ?: NOTIF_MS)
-    }
-
-    private fun dismiss() {
-        // Swiping one notification away shows the next one, if there is one.
-        val t = temp
-        if (t is IslandEvent.Notif && notifs.size > 1) {
-            notifs.remove(t)
-            idx %= notifs.size
-            temp = notifs[idx]
-            expanded = false
-            restartTimer()
+    /** Swipe up on the small island: drop the notification in front, or put the island away. */
+    private fun swipeUp() {
+        val list = items()
+        val f = list.getOrNull(focusIndex(list))
+        if (f is Item.Note) {
+            notifs.remove(f.n)
+            focusKey = null
+            if (notifs.isNotEmpty()) restartNotifTimer() else h.removeCallbacks(clearNotifs)
             render()
             island?.slide(0)
-            return
-        }
-        notifs.clear()
-        h.removeCallbacks(clearTemp)
-        h.removeCallbacks(collapse)
-        temp = null
-        expanded = false
+        } else putAway()
+    }
+
+    private fun putAway() {
+        if (notifs.isEmpty() && charge == null && (hidden || !hasLasting())) return
+        island?.slideAway()
+        notifs.clear(); charge = null
+        h.removeCallbacks(clearNotifs); h.removeCallbacks(clearCharge)
+        open = false
+        hidden = hasLasting()
         render()
     }
 
-    private fun openCurrent() {
-        shownCall()?.let { openCall(it); return }
-        if (temp == null) visibleNav()?.let { openNav(it); return }
-        val t = temp
+    /** Long press: open the app behind what's in front. */
+    private fun openFocus() {
+        shownCall()?.takeIf { it.ringing }?.let { openCall(it); return }
+        val list = items()
+        when (val f = list.getOrNull(focusIndex(list))) {
+            is Item.Note -> openNote(f.n)
+            is Item.Navi -> openNav(f.n)
+            is Item.InCall -> openCall(f.c)
+            is Item.Music -> try { launch(f.m.pkg) } catch (e: Exception) { }
+            else -> {}
+        }
+    }
+
+    private fun openNote(n: IslandEvent.Notif) {
         try {
-            if (t is IslandEvent.Notif) {
-                val pi = t.intent
-                if (pi != null) sendPending(pi) else launch(t.pkg)
-            } else {
-                media?.let { launch(it.pkg) }
-            }
+            val pi = n.intent
+            if (pi != null) sendPending(pi) else launch(n.pkg)
         } catch (e: Exception) {
         }
-        notifs.clear()
-        dismiss()
+        notifs.remove(n)
+        focusKey = null
+        open = false
+        render()
     }
 
     private fun sendPending(pi: PendingIntent) {
@@ -503,27 +503,60 @@ class IslandService : AccessibilityService() {
         if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             v.hideAll(); return
         }
-        val t = temp
-        val m = visibleMedia()
-        val c = shownCall()
-        val n = visibleNav()
         if (hidden && !hasLasting()) hidden = false
-        v.setStacked(if (t is IslandEvent.Notif && c?.ringing != true) notifs.size else 0)
-        v.setTouchPad(hidden && temp == null)
-        when {
-            c != null && c.ringing ->
-                v.showCallCard(c.icon, c.name, "مكالمة واردة")
+        val ringing = shownCall()?.takeIf { it.ringing }
+        if (ringing != null) {
+            v.setStacked(0); v.setBubble(null); v.setTouchPad(false)
+            v.showCallCard(ringing.icon, ringing.name, "مكالمة واردة")
+            return
+        }
+        val list = items()
+        if (list.isEmpty()) {
+            open = false
+            v.setStacked(0); v.setBubble(null)
+            v.setTouchPad(hidden)
+            if (p.getBoolean(Prefs.IDLE, true) || hidden) v.showIdle() else v.hideAll()
+            return
+        }
+        v.setTouchPad(false)
+        val fi = focusIndex(list)
+        val f = list[fi]
+        focusKey = f.key
+        val counter = if (list.size > 1) "${fi + 1}/${list.size}" else null
+        if (open) {
+            // All of them as cards, the focused one in front and the rest stacked behind.
+            v.setBubble(null)
+            v.setStacked(list.size)
+            showCard(v, f, counter)
+        } else {
+            v.setStacked(0)
+            val next = list.getOrNull((fi + 1) % list.size)?.takeIf { list.size > 1 }
+            v.setBubble(next?.let { bubbleOf(it) })
+            showSmall(v, f)
+        }
+    }
 
-            t is IslandEvent.Notif && expanded ->
-                v.showNotifCard(t.icon, t.app, t.title, t.text, counter())
+    /** The bubble beside the island: a round picture of the next thing. */
+    private fun bubbleOf(i: Item): IslandView.Bubble = when (i) {
+        is Item.Note -> IslandView.Bubble(i.n.appIcon ?: i.n.icon, round = i.n.appIcon == null, tint = null)
+        is Item.Charge -> IslandView.Bubble(getDrawable(R.drawable.ic_bolt), round = false, tint = GREEN)
+        is Item.InCall -> IslandView.Bubble(getDrawable(R.drawable.ic_call), round = false, tint = GREEN)
+        is Item.Navi -> IslandView.Bubble(i.n.icon ?: getDrawable(R.drawable.ic_nav_arrow), round = false, tint = null)
+        Item.Torch -> IslandView.Bubble(getDrawable(R.drawable.ic_flashlight), round = false, tint = Color.WHITE)
+        is Item.Music -> IslandView.Bubble(artOf(i.m), round = true, tint = null)
+    }
 
-            t is IslandEvent.Notif ->
+    private fun showSmall(v: IslandView, f: Item) {
+        when (f) {
+            is Item.Note -> {
+                val t = f.n
                 // App logo + sender left of the camera, the message right of it.
                 v.showSplit(t.appIcon ?: t.icon, shape = if (t.appIcon != null) IconShape.PLAIN else IconShape.CIRCLE,
-                    iconTint = null, left = t.title, right = t.text, badge = counter(), rightColor = Color.parseColor("#E6FFFFFF"),
+                    iconTint = null, left = t.title, right = t.text, rightColor = Color.parseColor("#E6FFFFFF"),
                     bars = null, barColor = Color.WHITE, sideDp = 112f)
-
-            t is IslandEvent.Charging -> {
+            }
+            is Item.Charge -> {
+                val t = f.c
                 val color = when {
                     t.plugged -> GREEN
                     t.level <= 20 -> RED
@@ -533,44 +566,43 @@ class IslandService : AccessibilityService() {
                     right = "${t.level}%", rightColor = color, bars = null, barColor = color, sideDp = 52f,
                     fill = if (t.plugged) t.level / 100f else null)
             }
-
-            hidden -> v.showIdle()
-
-            c != null && callOpen ->
-                v.showInCallCard(c.icon, c.name, "مكالمة جارية · " + callTime(c),
-                    c.actions.map { callIcon(it.title) to it.title } + (R.drawable.ic_dialpad to "لوحة الأرقام"))
-
-            c != null ->
+            is Item.InCall ->
                 v.showSplit(getDrawable(R.drawable.ic_call), shape = IconShape.PLAIN, iconTint = GREEN,
-                    right = callTime(c), rightColor = GREEN, bars = null, barColor = GREEN, sideDp = 52f)
-
-            n != null && navOpen ->
-                v.showNotifCard(n.icon ?: getDrawable(R.drawable.ic_nav_arrow), n.app, n.title, n.text, round = false)
-
-            n != null ->
-                // Arrow + distance left of the camera, the instruction / street right of it.
+                    right = callTime(f.c), rightColor = GREEN, bars = null, barColor = GREEN, sideDp = 52f)
+            is Item.Navi -> {
+                // Turn arrow (+ distance) left of the camera, arrival time right of it.
+                val n = f.n
                 v.showSplit(n.icon ?: getDrawable(R.drawable.ic_nav_arrow), shape = IconShape.PLAIN, iconTint = null,
-                    left = n.title, right = n.text.ifEmpty { null }, rightColor = Color.parseColor("#E6FFFFFF"),
-                    bars = null, barColor = Color.WHITE, sideDp = 88f)
-
-            torchOn && torchOpen ->
-                v.showTorchCard(torchLevel, torchMax,
-                    if (torchMax > 1) "الكشاف  ·  ${(torchLevel * 100) / torchMax}%" else "الكشاف شغّال")
-
-            torchOn ->
+                    left = n.distance.ifEmpty { null }, right = n.eta.ifEmpty { n.text.ifEmpty { n.title } },
+                    rightColor = Color.parseColor("#E6FFFFFF"), bars = null, barColor = Color.WHITE, sideDp = 88f)
+            }
+            Item.Torch ->
                 v.showSplit(getDrawable(R.drawable.ic_flashlight), shape = IconShape.PLAIN, iconTint = Color.WHITE,
                     right = "الكشاف", rightColor = Color.WHITE, bars = null, barColor = Color.WHITE, sideDp = 64f)
+            is Item.Music ->
+                v.showSplit(artOf(f.m), shape = IconShape.DISC, iconTint = null, right = null, rightColor = Color.WHITE,
+                    bars = f.m.playing, barColor = f.m.color, sideDp = 44f)
+        }
+    }
 
-            m != null && expanded ->
-                v.showMediaCard(artOf(m), m)
-
-            m != null ->
-                v.showSplit(artOf(m), shape = IconShape.DISC, iconTint = null, right = null, rightColor = Color.WHITE,
-                    bars = m.playing, barColor = m.color, sideDp = 44f)
-
-            p.getBoolean(Prefs.IDLE, true) -> v.showIdle()
-
-            else -> v.hideAll()
+    private fun showCard(v: IslandView, f: Item, counter: String?) {
+        when (f) {
+            is Item.Note -> v.showNotifCard(f.n.icon ?: f.n.appIcon, f.n.app, f.n.title, f.n.text, counter)
+            is Item.Charge -> v.showNotifCard(getDrawable(R.drawable.ic_bolt)?.mutate()?.apply { setTint(GREEN) },
+                "الشحن", "${f.c.level}%", if (f.c.plugged) "يتم الشحن" else "تم فصل الشاحن", counter, round = false)
+            is Item.InCall ->
+                v.showInCallCard(f.c.icon, f.c.name, "مكالمة جارية · " + callTime(f.c),
+                    f.c.actions.map { callIcon(it.title) to it.title } + (R.drawable.ic_dialpad to "لوحة الأرقام"))
+            is Item.Navi -> {
+                val n = f.n
+                val head = listOf(n.app, n.eta, counter.orEmpty()).filter { it.isNotEmpty() }.joinToString("  ·  ")
+                v.showNotifCard(n.icon ?: getDrawable(R.drawable.ic_nav_arrow), head,
+                    n.distance.ifEmpty { n.title }, n.instruction.ifEmpty { n.text }, null, round = false)
+            }
+            Item.Torch -> v.showTorchCard(torchLevel, torchMax,
+                (if (torchMax > 1) "الكشاف  ·  ${(torchLevel * 100) / torchMax}%" else "الكشاف شغّال") +
+                    (counter?.let { "  ·  $it" } ?: ""))
+            is Item.Music -> v.showMediaCard(artOf(f.m), f.m)
         }
     }
 
@@ -606,18 +638,13 @@ class IslandService : AccessibilityService() {
     private fun visibleNav(): IslandEvent.Nav? = nav?.takeUnless { it.pkg == foreground }
 
     private fun openNav(n: IslandEvent.Nav) {
-        navOpen = false
+        open = false
         try {
             val pi = n.open
             if (pi != null) sendPending(pi) else launch(n.pkg)
         } catch (e: Exception) {
         }
         render()
-    }
-
-    private fun keepTorchOpen() {
-        h.removeCallbacks(closeTorch)
-        h.postDelayed(closeTorch, 8000)
     }
 
     /** How bright the flash can go and how bright it is now (Android 13+; older phones: on/off only). */
@@ -661,11 +688,6 @@ class IslandService : AccessibilityService() {
     private fun callTime(c: IslandEvent.Call): String {
         val secs = ((System.currentTimeMillis() - c.since) / 1000).coerceAtLeast(0)
         return "%d:%02d".format(secs / 60, secs % 60)
-    }
-
-    private fun keepCallOpen() {
-        h.removeCallbacks(closeCall)
-        h.postDelayed(closeCall, 10_000)
     }
 
     private fun inUse(): Boolean {
@@ -719,9 +741,6 @@ class IslandService : AccessibilityService() {
     /** Long messages stay a little longer, so the sliding text has time to go by. */
     private fun notifMs(n: IslandEvent.Notif): Long =
         (NOTIF_MS + 60L * (n.title.length + n.text.length)).coerceAtMost(10_000L)
-
-    /** "2/3" when there is more than one notification to flip through. */
-    private fun counter(): String? = if (notifs.size > 1) "${idx + 1}/${notifs.size}" else null
 
     private fun artOf(m: IslandEvent.Media): Drawable? =
         m.art?.let { BitmapDrawable(resources, it) }

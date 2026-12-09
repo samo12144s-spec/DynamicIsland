@@ -243,8 +243,23 @@ class NotifListener : NotificationListenerService() {
         } catch (e: Exception) {
             null
         }
+        // Maps apps put distance, arrival time and street in different fields: sort them by what they look like.
+        val texts = listOf(
+            Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT,
+            Notification.EXTRA_BIG_TEXT, Notification.EXTRA_INFO_TEXT, Notification.EXTRA_SUMMARY_TEXT,
+            Notification.EXTRA_TITLE_BIG,
+        ).mapNotNull { ex.getCharSequence(it)?.toString()?.trim() }.filter { it.isNotEmpty() }.distinct()
+        val eta = texts.firstOrNull { ETA.containsMatchIn(it) }.orEmpty()
+        val distance = texts.firstNotNullOfOrNull { DISTANCE.find(it)?.value?.trim() }.orEmpty()
+        val instruction = texts.firstOrNull { it != eta && it.trim() != distance && !ETA.containsMatchIn(it) }
+            ?.let { if (distance.isNotEmpty()) it.removePrefix(distance).trim(' ', '·', '-', '–') else it }.orEmpty()
         navKey = sbn.key
-        IslandBus.post(IslandEvent.Nav(sbn.key, appName(sbn.packageName), title, text, icon, sbn.packageName, n.contentIntent))
+        IslandBus.post(
+            IslandEvent.Nav(
+                sbn.key, appName(sbn.packageName), title, text, icon, sbn.packageName, n.contentIntent,
+                distance = distance, eta = eta, instruction = instruction,
+            )
+        )
     }
 
     private fun appName(pkg: String): String = try {
@@ -266,6 +281,11 @@ class NotifListener : NotificationListenerService() {
     }
 
     companion object {
+        /** "200 m", "1.2 km", "500 ft", "0.3 mi", "200 م", "1٫2 كم" at the start of a text. */
+        private val DISTANCE = Regex("""^\s*[\d٠-٩]+(?:[.,٫][\d٠-٩]+)?\s*(?:km|m|ft|mi|yd|كم|م|متر|ميل)(?![\p{L}])""",
+            RegexOption.IGNORE_CASE)
+        /** Arrival time: "Arrive 11:15", "ETA 11:15", "الوصول 11:15", "11:15 وصول". */
+        private val ETA = Regex("""arriv|\beta\b|وصول|الوصول|ankunft|llegada|arrivée|varış""", RegexOption.IGNORE_CASE)
         // Notification.CallStyle call types (EXTRA_CALL_TYPE)
         private const val CALL_INCOMING = 1
         private const val CALL_SCREENING = 3
