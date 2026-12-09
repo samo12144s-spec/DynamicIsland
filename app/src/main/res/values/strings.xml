@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dynamic Island</string>
+    <string name="acc_desc">تستخدم هذه الخدمة فقط لرسم الجزيرة الديناميكية فوق الشاشة. لا تقرأ محتوى الشاشة ولا ترسل أي بيانات.</string>
+</resources>

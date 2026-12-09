@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingTop="56dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="32dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="الجزيرة الديناميكية"
+            android:textSize="28sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:alpha="0.7"
+            android:text="إشعارات، موسيقى وشحن — حول كاميرا جهازك" />
+
+        <!-- ===== Permissions ===== -->
+        <TextView
+            style="@style/Section"
+            android:text="١. الأذونات" />
+
+        <Button
+            android:id="@+id/btnAcc"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="تفعيل خدمة الجزيرة (إمكانية الوصول)" />
+
+        <TextView
+            android:id="@+id/statusAcc"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp" />
+
+        <Button
+            android:id="@+id/btnNotif"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="السماح بقراءة الإشعارات والموسيقى" />
+
+        <TextView
+            android:id="@+id/statusNotif"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp" />
+
+        <Button
+            android:id="@+id/btnBattery"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="منع سامسونج من إيقاف التطبيق (البطارية)" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:alpha="0.7"
+            android:text="إذا كان زر التفعيل رمادياً (إعداد مقيّد): افتح معلومات التطبيق ← النقاط الثلاث ⋮ ← السماح بالإعدادات المقيّدة، ثم ارجع وفعّل." />
+
+        <!-- ===== Position ===== -->
+        <TextView
+            style="@style/Section"
+            android:text="٢. ضبطها فوق الكاميرا" />
+
+        <TextView
+            android:id="@+id/lblY"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
+        <SeekBar
+            android:id="@+id/seekY"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/lblX"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" />
+
+        <SeekBar
+            android:id="@+id/seekX"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/lblW"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" />
+
+        <SeekBar
+            android:id="@+id/seekW"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/lblH"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" />
+
+        <SeekBar
+            android:id="@+id/seekH"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <!-- ===== Features ===== -->
+        <TextView
+            style="@style/Section"
+            android:text="٣. الميزات" />
+
+        <Switch
+            android:id="@+id/swIdle"
+            style="@style/Row"
+            android:text="إظهار الجزيرة دائماً حول الكاميرا" />
+
+        <Switch
+            android:id="@+id/swNotif"
+            style="@style/Row"
+            android:text="الإشعارات" />
+
+        <Switch
+            android:id="@+id/swMedia"
+            style="@style/Row"
+            android:text="الموسيقى والوسائط" />
+
+        <Switch
+            android:id="@+id/swCharge"
+            style="@style/Row"
+            android:text="الشحن" />
+
+        <!-- ===== Test ===== -->
+        <TextView
+            style="@style/Section"
+            android:text="٤. تجربة" />
+
+        <Button
+            android:id="@+id/btnTestNotif"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="إشعار تجريبي" />
+
+        <Button
+            android:id="@+id/btnTestCharge"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="شحن تجريبي" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:alpha="0.7"
+            android:text="اضغط على الجزيرة لتكبيرها، اضغط مطولاً لفتح التطبيق، واسحب لفوق لإخفاء الإشعار." />
+    </LinearLayout>
+</ScrollView>
