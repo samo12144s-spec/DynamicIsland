@@ -406,13 +406,17 @@ class IslandService : AccessibilityService() {
      */
     private fun onSwipeSide(dir: Int) {
         if (shownCall()?.ringing == true) return
-        val list = items()
-        if (list.size > 1) { moveFocus(dir); return }
-        if (dir == 1) putAway() else if (hidden) {
+        // Left (+1) steps to the next thing; once it's put away, left brings it all back.
+        // Right (-1) steps back; from the first one, right puts everything away.
+        if (dir == 1 && hidden) {
             hidden = false
             render()
-            island?.slide(-1)
+            island?.slide(dir)
+            return
         }
+        val list = items()
+        if (dir == 1) { if (list.size > 1) moveFocus(1); return }
+        if (list.size > 1 && focusIndex(list) > 0) moveFocus(-1) else putAway()
     }
 
     /** Swipe up on the small island: drop the notification in front, or put the island away. */
@@ -553,7 +557,7 @@ class IslandService : AccessibilityService() {
                 // App logo + sender left of the camera, the message right of it.
                 v.showSplit(t.appIcon ?: t.icon, shape = if (t.appIcon != null) IconShape.PLAIN else IconShape.CIRCLE,
                     iconTint = null, left = t.title, right = t.text, rightColor = Color.parseColor("#E6FFFFFF"),
-                    bars = null, barColor = Color.WHITE, sideDp = 112f)
+                    bars = null, barColor = Color.WHITE, sideDp = 96f, capDp = 112f)
             }
             is Item.Charge -> {
                 val t = f.c

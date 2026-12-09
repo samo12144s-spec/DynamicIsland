@@ -353,6 +353,8 @@ class IslandView(context: Context) : FrameLayout(context) {
         bars: Boolean?,
         barColor: Int,
         sideDp: Float,
+        /** Widest each side may grow; past it the text is cut with "…" (0 = up to the screen, scrolling). */
+        capDp: Float = 0f,
     ) {
         ensureVisible()
         stopMedia()
@@ -375,6 +377,8 @@ class IslandView(context: Context) : FrameLayout(context) {
         sText.text = right ?: ""
         sText.setTextColor(rightColor)
         sText.visibility = if (right.isNullOrEmpty()) View.GONE else View.VISIBLE
+        val cut = if (capDp > 0f) TextUtils.TruncateAt.END else TextUtils.TruncateAt.MARQUEE
+        sText.ellipsize = cut; sLeft.ellipsize = cut
         sBars.visibility = if (bars == null) View.GONE else View.VISIBLE
         sBars.color = barColor
         sBars.playing = bars == true
@@ -405,7 +409,8 @@ class IslandView(context: Context) : FrameLayout(context) {
         val rightNeed = (if (right.isNullOrEmpty()) 0 else sText.paint.measureText(right.toString()).toInt()) +
             (if (badge.isNullOrEmpty()) 0 else px(6f) + sBadge.paint.measureText(badge.toString()).toInt()) +
             (if (bars == null) 0 else px(28f))
-        val maxSide = (maxWidth() - gap - 2 * pad) / 2
+        var maxSide = (maxWidth() - gap - 2 * pad) / 2
+        if (capDp > 0f) maxSide = min(maxSide, px(capDp))
         val side = (max(leftNeed, rightNeed) + px(6f)).coerceIn(min(px(sideDp), maxSide), maxSide)
         val w = gap + 2 * pad + 2 * side
         split.setPadding(pad, 0, pad, 0)
@@ -644,7 +649,7 @@ class IslandView(context: Context) : FrameLayout(context) {
     fun slideAway() {
         val v = if (card.visibility == View.VISIBLE) card else split
         v.animate().cancel()
-        v.animate().translationX(-px(90f).toFloat()).alpha(0f).setStartDelay(0).setDuration(220)
+        v.animate().translationX(px(90f).toFloat()).alpha(0f).setStartDelay(0).setDuration(220)
             .setInterpolator(DecelerateInterpolator()).withEndAction {
                 v.translationX = 0f
                 if (v.alpha == 0f) v.visibility = View.GONE
