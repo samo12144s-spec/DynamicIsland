@@ -17,6 +17,7 @@ sealed class IslandEvent {
         val icon: Drawable?,
         val intent: PendingIntent?,
         val pkg: String,
+        val app: String = "",
     ) : IslandEvent()
 
     data class Charging(val level: Int, val plugged: Boolean) : IslandEvent()
@@ -28,6 +29,12 @@ sealed class IslandEvent {
         val color: Int,
         val playing: Boolean,
         val pkg: String,
+        /** Song length in ms, 0 if the app doesn't say. */
+        val duration: Long = 0,
+        /** Playback position in ms, measured at [positionAt] (SystemClock.elapsedRealtime). */
+        val position: Long = 0,
+        val positionAt: Long = 0,
+        val speed: Float = 1f,
     ) : IslandEvent()
 
     object MediaGone : IslandEvent()

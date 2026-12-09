@@ -267,26 +267,28 @@ class IslandService : AccessibilityService() {
         val m = media
         when {
             t is IslandEvent.Notif && expanded ->
-                v.showExpanded(t.icon, t.title, t.text, media = false, playing = false, barColor = Color.WHITE)
+                v.showNotifCard(t.icon, t.app, t.title, t.text)
 
             t is IslandEvent.Notif ->
-                v.showCompact(t.icon, t.title, null, Color.WHITE, bars = null, barColor = Color.WHITE, wide = true)
+                v.showSplit(t.icon, round = true, iconTint = null, right = t.title, rightColor = Color.WHITE,
+                    bars = null, barColor = Color.WHITE, sideDp = 104f)
 
             t is IslandEvent.Charging -> {
                 val color = when {
                     t.plugged -> GREEN
                     t.level <= 20 -> RED
-                    else -> Color.WHITE
+                    else -> GREY
                 }
-                val label = if (t.plugged) "⚡ يتم الشحن" else "تم فصل الشاحن"
-                v.showCompact(null, label, "${t.level}%", color, bars = null, barColor = color, wide = true)
+                v.showSplit(getDrawable(R.drawable.ic_bolt), round = false, iconTint = color,
+                    right = "${t.level}%", rightColor = color, bars = null, barColor = color, sideDp = 52f)
             }
 
             m != null && expanded ->
-                v.showExpanded(artOf(m), m.title, m.artist, media = true, playing = m.playing, barColor = m.color)
+                v.showMediaCard(artOf(m), m)
 
             m != null ->
-                v.showCompact(artOf(m), null, null, Color.WHITE, bars = m.playing, barColor = m.color, wide = false)
+                v.showSplit(artOf(m), round = true, iconTint = null, right = null, rightColor = Color.WHITE,
+                    bars = m.playing, barColor = m.color, sideDp = 44f)
 
             p.getBoolean(Prefs.IDLE, true) -> v.showIdle()
 
@@ -301,5 +303,6 @@ class IslandService : AccessibilityService() {
     companion object {
         private val GREEN = Color.parseColor("#30D158")
         private val RED = Color.parseColor("#FF453A")
+        private val GREY = Color.parseColor("#B3FFFFFF")
     }
 }

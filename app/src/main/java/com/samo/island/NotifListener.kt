@@ -92,6 +92,7 @@ class NotifListener : NotificationListenerService() {
             ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: ""
         val artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: ""
+        val ps = c.playbackState
         IslandBus.post(
             IslandEvent.Media(
                 title = title,
@@ -100,6 +101,10 @@ class NotifListener : NotificationListenerService() {
                 color = accent(art),
                 playing = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING,
                 pkg = c.packageName,
+                duration = md.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0),
+                position = ps?.position?.coerceAtLeast(0) ?: 0,
+                positionAt = ps?.lastPositionUpdateTime ?: 0,
+                speed = ps?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
             )
         )
     }
@@ -156,7 +161,13 @@ class NotifListener : NotificationListenerService() {
             null
         }
 
-        IslandBus.post(IslandEvent.Notif(title, text, icon, n.contentIntent, sbn.packageName))
+        val app = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
+        } catch (e: Exception) {
+            ""
+        }
+
+        IslandBus.post(IslandEvent.Notif(title, text, icon, n.contentIntent, sbn.packageName, app))
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
