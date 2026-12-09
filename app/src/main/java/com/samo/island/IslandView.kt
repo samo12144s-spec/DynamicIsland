@@ -95,8 +95,11 @@ class IslandView(context: Context) : FrameLayout(context) {
         interpolator = LinearInterpolator()
     }
     private val sBadge = text(11f, Color.parseColor("#99FFFFFF"), true)
-    private val sLeft = text(13f, Color.WHITE, true)
-    private val sText = text(13f, Color.WHITE, true).apply { textAlignment = View.TEXT_ALIGNMENT_VIEW_END }
+    private val sLeft = text(14f, Color.WHITE, true).apply { marquee(this) }
+    private val sText = text(14f, Color.WHITE, true).apply {
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+        marquee(this)
+    }
     private val sBars = WaveBars(context)
     private val sGap = View(context)
     private val liquid = LiquidFill(context).apply { visibility = View.GONE }
@@ -361,8 +364,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         sBars.playing = bars == true
         cBars.playing = false
 
-        val h = max(idleH, px(32f))
-        val side = px(sideDp)
+        val h = max(idleH, px(34f))
         val pad = px(10f)
 
         // The disc fills the rounded end with an even ring of black around it.
@@ -380,7 +382,16 @@ class IslandView(context: Context) : FrameLayout(context) {
         sIcon.layoutParams = iconLp
         // Empty middle over the camera; stays at least 12dp even when the idle dot is camera-sized.
         val gap = max(idleW - 2 * pad, px(12f))
-        val w = min(gap + 2 * pad + 2 * side, maxWidth())
+        // Each side grows to fit its text (both sides equal, so the camera stays in the middle),
+        // up to the screen width; anything still too long scrolls.
+        val leftNeed = iconLp.width + max(0, iconLp.marginStart) +
+            (if (left.isNullOrEmpty()) 0 else px(7f) + sLeft.paint.measureText(left.toString()).toInt())
+        val rightNeed = (if (right.isNullOrEmpty()) 0 else sText.paint.measureText(right.toString()).toInt()) +
+            (if (badge.isNullOrEmpty()) 0 else px(6f) + sBadge.paint.measureText(badge.toString()).toInt()) +
+            (if (bars == null) 0 else px(28f))
+        val maxSide = (maxWidth() - gap - 2 * pad) / 2
+        val side = (max(leftNeed, rightNeed) + px(6f)).coerceIn(min(px(sideDp), maxSide), maxSide)
+        val w = gap + 2 * pad + 2 * side
         split.setPadding(pad, 0, pad, 0)
         sGap.layoutParams = (sGap.layoutParams as LinearLayout.LayoutParams).apply { width = gap }
         split.layoutParams = (split.layoutParams as LayoutParams).apply { width = w; height = h }
@@ -763,6 +774,14 @@ class IslandView(context: Context) : FrameLayout(context) {
             }
         }
         v.clipToOutline = true
+    }
+
+    /** Long text slides along instead of being cut off with "…". */
+    private fun marquee(t: TextView) {
+        t.isSingleLine = true
+        t.ellipsize = TextUtils.TruncateAt.MARQUEE
+        t.marqueeRepeatLimit = -1
+        t.isSelected = true
     }
 
     private fun text(size: Float, color: Int, bold: Boolean) = TextView(context).apply {

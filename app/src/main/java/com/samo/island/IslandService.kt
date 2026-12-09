@@ -281,7 +281,7 @@ class IslandService : AccessibilityService() {
                 notifs.add(0, e)
                 while (notifs.size > MAX_NOTIFS) notifs.removeAt(notifs.size - 1)
                 idx = 0
-                showTemp(e, NOTIF_MS)
+                showTemp(e, notifMs(e))
             }
             is IslandEvent.Charging -> if (p.getBoolean(Prefs.CHARGE, true)) showTemp(e, 4000)
             is IslandEvent.Media -> {
@@ -422,7 +422,7 @@ class IslandService : AccessibilityService() {
 
     private fun restartTimer() {
         h.removeCallbacks(clearTemp)
-        if (expanded) keepOpen() else h.postDelayed(clearTemp, NOTIF_MS)
+        if (expanded) keepOpen() else h.postDelayed(clearTemp, (temp as? IslandEvent.Notif)?.let { notifMs(it) } ?: NOTIF_MS)
     }
 
     private fun dismiss() {
@@ -520,7 +520,7 @@ class IslandService : AccessibilityService() {
             t is IslandEvent.Notif ->
                 // App logo + sender left of the camera, the message right of it.
                 v.showSplit(t.appIcon ?: t.icon, shape = if (t.appIcon != null) IconShape.PLAIN else IconShape.CIRCLE,
-                    iconTint = null, left = t.title, right = t.text, badge = counter(), rightColor = Color.parseColor("#B3FFFFFF"),
+                    iconTint = null, left = t.title, right = t.text, badge = counter(), rightColor = Color.parseColor("#E6FFFFFF"),
                     bars = null, barColor = Color.WHITE, sideDp = 112f)
 
             t is IslandEvent.Charging -> {
@@ -548,9 +548,10 @@ class IslandService : AccessibilityService() {
                 v.showNotifCard(n.icon ?: getDrawable(R.drawable.ic_nav_arrow), n.app, n.title, n.text, round = false)
 
             n != null ->
+                // Arrow + distance left of the camera, the instruction / street right of it.
                 v.showSplit(n.icon ?: getDrawable(R.drawable.ic_nav_arrow), shape = IconShape.PLAIN, iconTint = null,
-                    right = n.title.ifEmpty { n.text }, rightColor = Color.WHITE, bars = null,
-                    barColor = Color.WHITE, sideDp = 88f)
+                    left = n.title, right = n.text.ifEmpty { null }, rightColor = Color.parseColor("#E6FFFFFF"),
+                    bars = null, barColor = Color.WHITE, sideDp = 88f)
 
             torchOn && torchOpen ->
                 v.showTorchCard(torchLevel, torchMax,
@@ -714,6 +715,10 @@ class IslandService : AccessibilityService() {
         } catch (e: Exception) {
         }
     }
+
+    /** Long messages stay a little longer, so the sliding text has time to go by. */
+    private fun notifMs(n: IslandEvent.Notif): Long =
+        (NOTIF_MS + 60L * (n.title.length + n.text.length)).coerceAtMost(10_000L)
 
     /** "2/3" when there is more than one notification to flip through. */
     private fun counter(): String? = if (notifs.size > 1) "${idx + 1}/${notifs.size}" else null
