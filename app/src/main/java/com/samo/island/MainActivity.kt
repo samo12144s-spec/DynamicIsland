@@ -30,6 +30,10 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btnBattery).setOnClickListener {
             open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
+        findViewById<Button>(R.id.btnSamsung).setOnClickListener {
+            // Samsung's notification page (pop-up style, Live notifications); general settings as a fallback.
+            open(Intent("android.settings.NOTIFICATION_SETTINGS"))
+        }
         findViewById<Button>(R.id.btnCalls).setOnClickListener {
             requestPermissions(arrayOf(Manifest.permission.ANSWER_PHONE_CALLS), 1)
         }
@@ -43,6 +47,8 @@ class MainActivity : Activity() {
         bindSwitch(R.id.swNotif, Prefs.NOTIF)
         bindSwitch(R.id.swMedia, Prefs.MEDIA)
         bindSwitch(R.id.swCharge, Prefs.CHARGE)
+        bindSwitch(R.id.swTorch, Prefs.TORCH)
+        bindSwitch(R.id.swNav, Prefs.NAV)
 
         findViewById<Button>(R.id.btnTestNotif).setOnClickListener {
             if (!checkRunning()) return@setOnClickListener

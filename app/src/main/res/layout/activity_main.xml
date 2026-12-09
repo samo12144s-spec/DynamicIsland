@@ -63,6 +63,20 @@
             android:text="منع سامسونج من إيقاف التطبيق (البطارية)" />
 
         <Button
+            android:id="@+id/btnSamsung"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="إلغاء جزيرة وإشعارات سامسونج المنبثقة" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="8dp"
+            android:alpha="0.7"
+            android:text="حتى ما تطلع إشعارات سامسونج فوق الجزيرة: بالصفحة اللي بتنفتح أطفِ «الإشعارات المباشرة» (Live notifications)، وخلّي «نمط الإشعارات المنبثقة» على «مختصر»، أو أطفِ «منبثق» للتطبيقات اللي بدك ياها على الجزيرة بس." />
+
+        <Button
             android:id="@+id/btnCalls"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -153,6 +167,16 @@
             android:id="@+id/swCharge"
             style="@style/Row"
             android:text="الشحن" />
+
+        <Switch
+            android:id="@+id/swTorch"
+            style="@style/Row"
+            android:text="الكشاف" />
+
+        <Switch
+            android:id="@+id/swNav"
+            style="@style/Row"
+            android:text="الخرائط والملاحة" />
 
         <!-- ===== Test ===== -->
         <TextView

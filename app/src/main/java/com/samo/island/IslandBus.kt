@@ -18,6 +18,8 @@ sealed class IslandEvent {
         val intent: PendingIntent?,
         val pkg: String,
         val app: String = "",
+        /** The app's own logo (the [icon] is often the sender's photo). */
+        val appIcon: Drawable? = null,
     ) : IslandEvent()
 
     data class Charging(val level: Int, val plugged: Boolean) : IslandEvent()
@@ -59,6 +61,25 @@ sealed class IslandEvent {
     data class CallAction(val title: String, val intent: PendingIntent)
 
     data class CallGone(val key: String) : IslandEvent()
+
+    /** Flashlight on / off. */
+    data class Torch(val on: Boolean) : IslandEvent()
+
+    /** Turn-by-turn navigation (Google Maps, Waze, ...), from the app's ongoing notification. */
+    data class Nav(
+        val key: String,
+        val app: String,
+        /** Usually the distance, e.g. "200 m". */
+        val title: String,
+        /** Usually the instruction / street. */
+        val text: String,
+        /** The turn arrow the app draws. */
+        val icon: Drawable?,
+        val pkg: String,
+        val open: PendingIntent?,
+    ) : IslandEvent()
+
+    data class NavGone(val key: String) : IslandEvent()
 }
 
 /** In-process bridge between the notification listener, the overlay service and the settings screen. */
@@ -97,6 +118,8 @@ object Prefs {
     const val NOTIF = "notif"
     const val MEDIA = "media"
     const val CHARGE = "charge"
+    const val TORCH = "torch"
+    const val NAV = "nav"
 
     const val DEF_Y = 6
     const val DEF_X = 0

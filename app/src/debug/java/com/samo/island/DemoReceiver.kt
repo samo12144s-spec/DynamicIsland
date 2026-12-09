@@ -28,6 +28,11 @@ class DemoReceiver : BroadcastReceiver() {
                     intent = null,
                     pkg = c.packageName,
                     app = i.getStringExtra("app") ?: "الرسائل",
+                    appIcon = try {
+                        c.packageManager.getApplicationIcon(i.getStringExtra("logo") ?: "com.google.android.apps.messaging")
+                    } catch (e: Exception) {
+                        null
+                    },
                 )
             )
             "media" -> {
@@ -50,6 +55,19 @@ class DemoReceiver : BroadcastReceiver() {
                 IslandEvent.Charging(i.getIntExtra("level", 64), i.getBooleanExtra("plugged", true))
             )
             "clear" -> IslandBus.post(IslandEvent.MediaGone)
+            "torch" -> IslandBus.post(IslandEvent.Torch(i.getBooleanExtra("on", true)))
+            "nav" -> IslandBus.post(
+                IslandEvent.Nav(
+                    key = "demo-nav",
+                    app = "Google Maps",
+                    title = i.getStringExtra("title") ?: "200 م",
+                    text = i.getStringExtra("text") ?: "انعطف يميناً نحو شارع الملك فيصل",
+                    icon = c.getDrawable(R.drawable.ic_nav_arrow),
+                    pkg = i.getStringExtra("pkg") ?: "com.google.android.apps.maps",
+                    open = null,
+                )
+            )
+            "navgone" -> IslandBus.post(IslandEvent.NavGone("demo-nav"))
         }
     }
 

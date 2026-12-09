@@ -23,6 +23,7 @@ class NotifListener : NotificationListenerService() {
     private var controller: MediaController? = null
     private val lastShown = HashMap<String, String>()
     private var callKey: String? = null
+    private var navKey: String? = null
 
     private val mediaCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = pushMedia()
@@ -45,6 +46,14 @@ class NotifListener : NotificationListenerService() {
             msm.addOnActiveSessionsChangedListener(sessionsChanged, me, main)
             pick(msm.getActiveSessions(me))
         } catch (e: SecurityException) {
+        }
+        // A call or navigation that was already running when we connected.
+        try {
+            activeNotifications?.forEach {
+                val c = it.notification?.category
+                if (c == Notification.CATEGORY_CALL || c == Notification.CATEGORY_NAVIGATION) onNotificationPosted(it)
+            }
+        } catch (e: Exception) {
         }
     }
 
@@ -134,6 +143,9 @@ class NotifListener : NotificationListenerService() {
         if (n.category == Notification.CATEGORY_CALL) {
             postCall(sbn, n); return
         }
+        if (n.category == Notification.CATEGORY_NAVIGATION) {
+            postNav(sbn, n); return
+        }
         if (sbn.isOngoing) return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         if (n.category == Notification.CATEGORY_TRANSPORT) return
@@ -172,7 +184,12 @@ class NotifListener : NotificationListenerService() {
             ""
         }
 
-        IslandBus.post(IslandEvent.Notif(title, text, icon, n.contentIntent, sbn.packageName, app))
+        val appIcon = try {
+            packageManager.getApplicationIcon(sbn.packageName)
+        } catch (e: Exception) {
+            null
+        }
+        IslandBus.post(IslandEvent.Notif(title, text, icon, n.contentIntent, sbn.packageName, app, appIcon))
     }
 
     /** Ringing or in-progress call, read from the dialer's call notification. */
@@ -214,7 +231,33 @@ class NotifListener : NotificationListenerService() {
         )
     }
 
+    /** Turn-by-turn navigation: the app's ongoing notification carries distance, street and turn arrow. */
+    private fun postNav(sbn: StatusBarNotification, n: Notification) {
+        val ex = n.extras ?: return
+        val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val text = (ex.getCharSequence(Notification.EXTRA_TEXT)
+            ?: ex.getCharSequence(Notification.EXTRA_SUB_TEXT))?.toString()?.trim().orEmpty()
+        if (title.isEmpty() && text.isEmpty()) return
+        val icon = try {
+            n.getLargeIcon()?.loadDrawable(this) ?: n.smallIcon?.loadDrawable(this)
+        } catch (e: Exception) {
+            null
+        }
+        navKey = sbn.key
+        IslandBus.post(IslandEvent.Nav(sbn.key, appName(sbn.packageName), title, text, icon, sbn.packageName, n.contentIntent))
+    }
+
+    private fun appName(pkg: String): String = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (e: Exception) {
+        ""
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.key == navKey) {
+            navKey = null
+            IslandBus.post(IslandEvent.NavGone(sbn.key))
+        }
         if (sbn.key == callKey) {
             callKey = null
             IslandBus.post(IslandEvent.CallGone(sbn.key))

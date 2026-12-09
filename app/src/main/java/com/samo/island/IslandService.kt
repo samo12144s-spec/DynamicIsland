@@ -15,6 +15,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.hardware.camera2.CameraManager
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.media.session.PlaybackState
@@ -50,6 +51,21 @@ class IslandService : AccessibilityService() {
     private var idx = 0                                   // which one is on the island
     private var call: IslandEvent.Call? = null
     private var callOpen = false     // in-call card expanded
+    private var nav: IslandEvent.Nav? = null
+    private var navOpen = false
+    private val closeNav = Runnable { navOpen = false; render() }
+
+    private val torches = HashMap<String, Boolean>()
+    private var torchOn = false
+    /** Swiped away to the left: music / maps / call / flashlight stay as a dot until swiped back. */
+    private var hidden = false
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            torches[cameraId] = enabled
+            val on = torches.values.any { it }
+            if (on != torchOn) onEvent(IslandEvent.Torch(on))
+        }
+    }
 
     private val closeCall = Runnable { callOpen = false; render() }
 
@@ -93,15 +109,19 @@ class IslandService : AccessibilityService() {
         v.tapAction = { onTap() }
         v.longAction = { openCurrent() }
         v.outsideAction = {
-            if (callOpen) {
+            if (navOpen) {
+                h.removeCallbacks(closeNav); closeNav.run()
+            } else if (callOpen) {
                 h.removeCallbacks(closeCall); closeCall.run()
             } else if (expanded) {
                 h.removeCallbacks(collapse)
                 collapse.run()
             }
         }
-        v.swipeUpAction = { dismiss() }
-        v.swipeSideAction = { dir -> switchNotif(dir) }
+        // With several notifications open as a card: up / down flips through them.
+        v.swipeUpAction = { if (expanded && notifs.size > 1 && temp is IslandEvent.Notif) switchNotif(1, 0) else dismiss() }
+        v.swipeDownAction = { if (expanded && notifs.size > 1 && temp is IslandEvent.Notif) switchNotif(-1, 2) else onTap() }
+        v.swipeSideAction = { dir -> onSwipeSide(dir) }
         v.answerAction = { answerCall() }
         v.declineAction = { declineCall() }
         v.callButtonAction = { i ->
@@ -165,6 +185,11 @@ class IslandService : AccessibilityService() {
         else registerReceiver(powerReceiver, f)
         receiverOn = true
 
+        try {
+            (getSystemService(CAMERA_SERVICE) as CameraManager).registerTorchCallback(torchCallback, h)
+        } catch (e: Exception) {
+        }
+
         IslandBus.listener = { onEvent(it) }
         media = IslandBus.lastMedia
         render()
@@ -172,6 +197,10 @@ class IslandService : AccessibilityService() {
 
     override fun onDestroy() {
         IslandBus.listener = null
+        try {
+            (getSystemService(CAMERA_SERVICE) as CameraManager).unregisterTorchCallback(torchCallback)
+        } catch (e: Exception) {
+        }
         h.removeCallbacksAndMessages(null)
         prefs?.unregisterOnSharedPreferenceChangeListener(prefListener)
         if (receiverOn) {
@@ -197,7 +226,8 @@ class IslandService : AccessibilityService() {
         if (!isActivity(pkg, cls)) return
         if (pkg == foreground) return
         foreground = pkg
-        if (call != null) {
+        if (call != null || nav != null) {
+            if (visibleNav() == null) navOpen = false
             render()
         } else if (media != null && temp == null) {
             if (visibleMedia() == null) expanded = false
@@ -246,6 +276,20 @@ class IslandService : AccessibilityService() {
                 h.removeCallbacks(callTick)
                 if (!e.ringing) h.post(callTick) else render()
             }
+            is IslandEvent.Torch -> {
+                torchOn = e.on && p.getBoolean(Prefs.TORCH, true)
+                render()
+            }
+            is IslandEvent.Nav -> {
+                nav = if (p.getBoolean(Prefs.NAV, true)) e else null
+                render()
+            }
+            is IslandEvent.NavGone -> if (nav?.key == e.key) {
+                nav = null
+                navOpen = false
+                h.removeCallbacks(closeNav)
+                render()
+            }
             is IslandEvent.CallGone -> if (call?.key == e.key) {
                 call = null
                 callOpen = false
@@ -266,8 +310,23 @@ class IslandService : AccessibilityService() {
     }
 
     private fun onTap() {
+        if (hidden && temp == null && shownCall()?.ringing != true) {
+            hidden = false; render(); island?.slide(-1); return
+        }
         val c = shownCall()
         if (c != null && c.ringing) { openCall(c); return }
+        if (temp == null && c == null) {
+            val n = visibleNav()
+            if (n != null) {
+                // Navigation: tap shows the street, tap again opens the map.
+                if (navOpen) { openNav(n); return }
+                navOpen = true
+                h.removeCallbacks(closeNav); h.postDelayed(closeNav, 8000)
+                render()
+                return
+            }
+            if (torchOn) { setTorch(false); return }
+        }
         if (c != null && temp == null) {
             // In a call: tap opens the card with speaker / keypad / hang up, tap again closes it.
             callOpen = !callOpen
@@ -295,13 +354,38 @@ class IslandService : AccessibilityService() {
     }
 
     /** Swipe left / right on the island to flip through the recent notifications. */
-    private fun switchNotif(dir: Int) {
+    /** Something lasting is on the island (not counting a ringing call or a passing notification). */
+    private fun hasLasting() =
+        shownCall()?.ringing == false || visibleNav() != null || torchOn || visibleMedia() != null
+
+    /** Swipe left: put the island away with an animation. Swipe right on the dot: bring it back. */
+    private fun onSwipeSide(dir: Int) {
+        if (shownCall()?.ringing == true) return
+        if (dir == 1) {
+            if (temp == null && (hidden || !hasLasting())) return
+            island?.slideAway()
+            if (temp != null) {
+                notifs.clear(); temp = null
+                h.removeCallbacks(clearTemp); h.removeCallbacks(collapse)
+            }
+            expanded = false; callOpen = false; navOpen = false
+            hidden = hasLasting()
+            render()
+        } else if (hidden) {
+            hidden = false
+            render()
+            island?.slide(-1)
+        }
+    }
+
+    /** Flip to the next (+1) / previous (-1) notification; [anim] = slide direction (see IslandView.slide). */
+    private fun switchNotif(dir: Int, anim: Int = dir) {
         if (temp !is IslandEvent.Notif || notifs.size < 2) return
         idx = (idx + dir + notifs.size) % notifs.size
         temp = notifs[idx]
         restartTimer()
         render()
-        island?.slide(dir)
+        island?.slide(anim)
     }
 
     private fun restartTimer() {
@@ -332,6 +416,7 @@ class IslandService : AccessibilityService() {
 
     private fun openCurrent() {
         shownCall()?.let { openCall(it); return }
+        if (temp == null) visibleNav()?.let { openNav(it); return }
         val t = temp
         try {
             if (t is IslandEvent.Notif) {
@@ -389,7 +474,10 @@ class IslandService : AccessibilityService() {
         val t = temp
         val m = visibleMedia()
         val c = shownCall()
+        val n = visibleNav()
+        if (hidden && !hasLasting()) hidden = false
         v.setStacked(if (t is IslandEvent.Notif && c?.ringing != true) notifs.size else 0)
+        v.setTouchPad(hidden && temp == null)
         when {
             c != null && c.ringing ->
                 v.showCallCard(c.icon, c.name, "مكالمة واردة")
@@ -398,8 +486,10 @@ class IslandService : AccessibilityService() {
                 v.showNotifCard(t.icon, t.app, t.title, t.text, counter())
 
             t is IslandEvent.Notif ->
-                v.showSplit(t.icon, shape = IconShape.CIRCLE, iconTint = null, right = t.title, badge = counter(), rightColor = Color.WHITE,
-                    bars = null, barColor = Color.WHITE, sideDp = 104f)
+                // App logo + sender left of the camera, the message right of it.
+                v.showSplit(t.appIcon ?: t.icon, shape = if (t.appIcon != null) IconShape.PLAIN else IconShape.CIRCLE,
+                    iconTint = null, left = t.title, right = t.text, badge = counter(), rightColor = Color.parseColor("#B3FFFFFF"),
+                    bars = null, barColor = Color.WHITE, sideDp = 112f)
 
             t is IslandEvent.Charging -> {
                 val color = when {
@@ -412,6 +502,8 @@ class IslandService : AccessibilityService() {
                     fill = if (t.plugged) t.level / 100f else null)
             }
 
+            hidden -> v.showIdle()
+
             c != null && callOpen ->
                 v.showInCallCard(c.icon, c.name, "مكالمة جارية · " + callTime(c),
                     c.actions.map { callIcon(it.title) to it.title } + (R.drawable.ic_dialpad to "لوحة الأرقام"))
@@ -420,11 +512,23 @@ class IslandService : AccessibilityService() {
                 v.showSplit(getDrawable(R.drawable.ic_call), shape = IconShape.PLAIN, iconTint = GREEN,
                     right = callTime(c), rightColor = GREEN, bars = null, barColor = GREEN, sideDp = 52f)
 
+            n != null && navOpen ->
+                v.showNotifCard(n.icon ?: getDrawable(R.drawable.ic_nav_arrow), n.app, n.title, n.text, round = false)
+
+            n != null ->
+                v.showSplit(n.icon ?: getDrawable(R.drawable.ic_nav_arrow), shape = IconShape.PLAIN, iconTint = null,
+                    right = n.title.ifEmpty { n.text }, rightColor = Color.WHITE, bars = null,
+                    barColor = Color.WHITE, sideDp = 88f)
+
+            torchOn ->
+                v.showSplit(getDrawable(R.drawable.ic_flashlight), shape = IconShape.PLAIN, iconTint = YELLOW,
+                    right = "الكشاف", rightColor = YELLOW, bars = null, barColor = YELLOW, sideDp = 64f)
+
             m != null && expanded ->
                 v.showMediaCard(artOf(m), m)
 
             m != null ->
-                v.showSplit(artOf(m), shape = IconShape.ROUNDED, iconTint = null, right = null, rightColor = Color.WHITE,
+                v.showSplit(artOf(m), shape = IconShape.DISC, iconTint = null, right = null, rightColor = Color.WHITE,
                     bars = m.playing, barColor = m.color, sideDp = 44f)
 
             p.getBoolean(Prefs.IDLE, true) -> v.showIdle()
@@ -456,6 +560,30 @@ class IslandService : AccessibilityService() {
             listOf("mute", "كتم", "silencier", "stumm", "sessiz").any { it in t } -> R.drawable.ic_mic_off
             listOf("keypad", "dialpad", "لوحة").any { it in t } -> R.drawable.ic_dialpad
             else -> 0
+        }
+    }
+
+    // ---------------- navigation & flashlight ----------------
+
+    /** Navigation to show, unless its own app (the map) is open. */
+    private fun visibleNav(): IslandEvent.Nav? = nav?.takeUnless { it.pkg == foreground }
+
+    private fun openNav(n: IslandEvent.Nav) {
+        navOpen = false
+        try {
+            val pi = n.open
+            if (pi != null) sendPending(pi) else launch(n.pkg)
+        } catch (e: Exception) {
+        }
+        render()
+    }
+
+    private fun setTorch(on: Boolean) {
+        try {
+            val cm = getSystemService(CAMERA_SERVICE) as CameraManager
+            val id = torches.filterValues { it }.keys.firstOrNull() ?: cm.cameraIdList.firstOrNull() ?: return
+            cm.setTorchMode(id, on)
+        } catch (e: Exception) {
         }
     }
 
@@ -529,6 +657,7 @@ class IslandService : AccessibilityService() {
         private val RED = Color.parseColor("#FF453A")
         private const val NOTIF_MS = 4500L
         private const val MAX_NOTIFS = 8
+        private val YELLOW = Color.parseColor("#FFD60A")
         private val GREY = Color.parseColor("#B3FFFFFF")
     }
 }
