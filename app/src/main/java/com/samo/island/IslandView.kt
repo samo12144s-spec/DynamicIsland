@@ -63,6 +63,8 @@ class IslandView(context: Context) : FrameLayout(context) {
     var nextAction: () -> Unit = {}
     var answerAction: () -> Unit = {}
     var declineAction: () -> Unit = {}
+    /** In-call card button pressed: index into the list given to showInCallCard. */
+    var callButtonAction: (Int) -> Unit = {}
 
     private val bg = GradientDrawable().apply {
         setColor(Color.BLACK)
@@ -142,15 +144,16 @@ class IslandView(context: Context) : FrameLayout(context) {
         }
     }
 
+    // Call buttons sit on the same row as the caller: [photo  name]  (red) (green)
     private val btnDecline = roundButton(R.drawable.ic_call_end, RED) { declineAction() }
     private val btnAnswer = roundButton(R.drawable.ic_call, GREEN) { answerAction() }
-    private val callButtons = LinearLayout(context).apply {
+
+    /** In-call: the dialer's buttons (speaker, ...) and keypad, as rounded chips under the caller. */
+    private val callChips = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
-        layoutDirection = View.LAYOUT_DIRECTION_LTR
-        addView(btnDecline, LinearLayout.LayoutParams(px(60f), px(60f)).apply { marginEnd = px(56f) })
-        addView(btnAnswer, LinearLayout.LayoutParams(px(60f), px(60f)))
     }
+    private var chipTitles: List<Pair<Int, String>> = emptyList()
 
     /** A dimmer pill peeking out under the island when more notifications are waiting behind. */
     private val stackBg = GradientDrawable().apply { setColor(Color.parseColor("#3A3A3C")) }
@@ -180,11 +183,13 @@ class IslandView(context: Context) : FrameLayout(context) {
                 marginStart = px(14f); marginEnd = px(10f)
             })
             addView(cBars, LinearLayout.LayoutParams(px(22f), px(16f)))
+            addView(btnDecline, LinearLayout.LayoutParams(px(46f), px(46f)).apply { marginStart = px(6f) })
+            addView(btnAnswer, LinearLayout.LayoutParams(px(46f), px(46f)).apply { marginStart = px(12f) })
         }
         addView(cardTop, LinearLayout.LayoutParams(MATCH, WRAP))
         addView(progressBox, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(16f) })
         addView(controls, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(4f) })
-        addView(callButtons, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(16f) })
+        addView(callChips, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(14f) })
     }
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
@@ -329,7 +334,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         cBars.visibility = View.GONE
         progressBox.visibility = View.GONE
         controls.visibility = View.GONE
-        callButtons.visibility = View.GONE
+        callMode(ringing = false, inCall = false)
         card.layoutDirection = dirOf(title, text)
         openCard()
     }
@@ -350,7 +355,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         progress.color = m.color
         progressBox.visibility = if (m.duration > 0) View.VISIBLE else View.GONE
         controls.visibility = View.VISIBLE
-        callButtons.visibility = View.GONE
+        callMode(ringing = false, inCall = false)
         btnPlay.setImageResource(if (m.playing) R.drawable.ic_pause else R.drawable.ic_play)
         card.layoutDirection = dirOf(m.title, m.artist)
         glow(m.color)
@@ -361,12 +366,43 @@ class IslandView(context: Context) : FrameLayout(context) {
         openCard()
     }
 
-    /** Incoming call: caller, plus red (decline) and green (answer) buttons. */
+    /** Incoming call, all on one row: photo, name, red (decline), green (answer). */
     fun showCallCard(icon: Drawable?, name: CharSequence, label: CharSequence) {
+        callHeader(icon, name, label)
+        callMode(ringing = true, inCall = false)
+        card.setPadding(px(14f), px(12f), px(14f), px(12f))
+        openCard()
+    }
+
+    /**
+     * Call in progress: photo, name and timer, a red hang-up button on the same row,
+     * and the [buttons] (speaker, keypad, ...) as chips underneath.
+     */
+    fun showInCallCard(icon: Drawable?, name: CharSequence, label: CharSequence, buttons: List<Pair<Int, String>>) {
+        callHeader(icon, name, label)
+        callMode(ringing = false, inCall = true)
+        if (buttons != chipTitles) {
+            chipTitles = buttons
+            callChips.removeAllViews()
+            buttons.forEachIndexed { i, (res, t) ->
+                // Round icon button; the label only if we have no icon for it.
+                val b: View = if (res != 0) iconChip(res, t) { callButtonAction(i) } else chip(t) { callButtonAction(i) }
+                val w = if (res != 0) px(50f) else WRAP
+                callChips.addView(b, LinearLayout.LayoutParams(w, px(50f)).apply {
+                    marginStart = px(12f); marginEnd = px(12f)
+                })
+            }
+        }
+        callChips.visibility = if (buttons.isEmpty()) View.GONE else View.VISIBLE
+        card.setPadding(px(14f), px(12f), px(14f), px(14f))
+        openCard()
+    }
+
+    private fun callHeader(icon: Drawable?, name: CharSequence, label: CharSequence) {
         ensureVisible()
         stopMedia()
         liquid.stop()
-        setIcon(icon ?: context.getDrawable(R.drawable.ic_call)?.mutate()?.apply { setTint(Color.WHITE) }, 48f, oval = true)
+        setIcon(icon ?: context.getDrawable(R.drawable.ic_call)?.mutate()?.apply { setTint(Color.WHITE) }, 44f, oval = true)
         cIcon.setBackgroundColor(if (icon == null) Color.parseColor("#3A3A3C") else Color.TRANSPARENT)
         cApp.text = label
         cApp.visibility = View.VISIBLE
@@ -375,9 +411,15 @@ class IslandView(context: Context) : FrameLayout(context) {
         cBars.visibility = View.GONE
         progressBox.visibility = View.GONE
         controls.visibility = View.GONE
-        callButtons.visibility = View.VISIBLE
-        card.layoutDirection = dirOf(name)
-        openCard()
+        card.layoutDirection = View.LAYOUT_DIRECTION_LTR
+    }
+
+    /** Shows the call buttons that belong to the current card, hides the rest. */
+    private fun callMode(ringing: Boolean, inCall: Boolean) {
+        btnAnswer.visibility = if (ringing) View.VISIBLE else View.GONE
+        btnDecline.visibility = if (ringing || inCall) View.VISIBLE else View.GONE
+        callChips.visibility = if (inCall) View.VISIBLE else View.GONE
+        if (!ringing && !inCall) card.setPadding(px(20f), px(18f), px(20f), px(16f))
     }
 
     /** How many notifications are waiting; 2+ shows the stacked pill underneath. */
@@ -578,11 +620,32 @@ class IslandView(context: Context) : FrameLayout(context) {
         setOnClickListener { click() }
     }
 
+    private fun iconChip(res: Int, label: String, click: () -> Unit) = ImageButton(context).apply {
+        setImageResource(res)
+        contentDescription = label
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#2C2C2E")) }
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        val pad = px(13f)
+        setPadding(pad, pad, pad, pad)
+        setOnClickListener { click() }
+    }
+
+    private fun chip(title: String, click: () -> Unit) = TextView(context).apply {
+        text = title
+        textSize = 13f
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        maxLines = 1
+        setPadding(px(16f), 0, px(16f), 0)
+        background = GradientDrawable().apply { setColor(Color.parseColor("#2C2C2E")); cornerRadius = px(20f).toFloat() }
+        setOnClickListener { click() }
+    }
+
     private fun roundButton(res: Int, color: Int, click: () -> Unit) = ImageButton(context).apply {
         setImageResource(res)
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
         scaleType = ImageView.ScaleType.FIT_CENTER
-        val pad = px(16f)
+        val pad = px(12f)
         setPadding(pad, pad, pad, pad)
         setOnClickListener { click() }
     }

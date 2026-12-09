@@ -49,6 +49,9 @@ class IslandService : AccessibilityService() {
     private val notifs = ArrayList<IslandEvent.Notif>()   // recent notifications, newest first
     private var idx = 0                                   // which one is on the island
     private var call: IslandEvent.Call? = null
+    private var callOpen = false     // in-call card expanded
+
+    private val closeCall = Runnable { callOpen = false; render() }
 
     /** Redraws the call timer every second while a call is in progress. */
     private val callTick = object : Runnable {
@@ -90,7 +93,9 @@ class IslandService : AccessibilityService() {
         v.tapAction = { onTap() }
         v.longAction = { openCurrent() }
         v.outsideAction = {
-            if (expanded) {
+            if (callOpen) {
+                h.removeCallbacks(closeCall); closeCall.run()
+            } else if (expanded) {
                 h.removeCallbacks(collapse)
                 collapse.run()
             }
@@ -99,6 +104,18 @@ class IslandService : AccessibilityService() {
         v.swipeSideAction = { dir -> switchNotif(dir) }
         v.answerAction = { answerCall() }
         v.declineAction = { declineCall() }
+        v.callButtonAction = { i ->
+            val c = call
+            if (c != null) {
+                val a = c.actions.getOrNull(i)
+                try {
+                    if (a != null) sendPending(a.intent) else openCall(c)   // last button = keypad
+                } catch (e: Exception) {
+                    openCall(c)
+                }
+                keepCallOpen()
+            }
+        }
         v.prevAction = {
             IslandBus.controller?.transportControls?.skipToPrevious()
             keepOpen()
@@ -231,6 +248,8 @@ class IslandService : AccessibilityService() {
             }
             is IslandEvent.CallGone -> if (call?.key == e.key) {
                 call = null
+                callOpen = false
+                h.removeCallbacks(closeCall)
                 h.removeCallbacks(callTick)
                 render()
             }
@@ -248,7 +267,14 @@ class IslandService : AccessibilityService() {
 
     private fun onTap() {
         val c = shownCall()
-        if (c != null && (c.ringing || temp == null)) { openCall(c); return }
+        if (c != null && c.ringing) { openCall(c); return }
+        if (c != null && temp == null) {
+            // In a call: tap opens the card with speaker / keypad / hang up, tap again closes it.
+            callOpen = !callOpen
+            if (callOpen) keepCallOpen() else h.removeCallbacks(closeCall)
+            render()
+            return
+        }
         val t = temp
         if (expanded) {
             if (t is IslandEvent.Notif) { openCurrent(); return }
@@ -386,12 +412,13 @@ class IslandService : AccessibilityService() {
                     fill = if (t.plugged) t.level / 100f else null)
             }
 
-            c != null -> {
-                val secs = ((System.currentTimeMillis() - c.since) / 1000).coerceAtLeast(0)
+            c != null && callOpen ->
+                v.showInCallCard(c.icon, c.name, "مكالمة جارية · " + callTime(c),
+                    c.actions.map { callIcon(it.title) to it.title } + (R.drawable.ic_dialpad to "لوحة الأرقام"))
+
+            c != null ->
                 v.showSplit(getDrawable(R.drawable.ic_call), shape = IconShape.PLAIN, iconTint = GREEN,
-                    right = "%d:%02d".format(secs / 60, secs % 60), rightColor = GREEN,
-                    bars = null, barColor = GREEN, sideDp = 52f)
-            }
+                    right = callTime(c), rightColor = GREEN, bars = null, barColor = GREEN, sideDp = 52f)
 
             m != null && expanded ->
                 v.showMediaCard(artOf(m), m)
@@ -418,6 +445,28 @@ class IslandService : AccessibilityService() {
         if (c.pkg == foreground) return null
         if (c.ringing && !inUse()) return null
         return c
+    }
+
+    /** Our icon for a dialer button, recognised by its label; 0 = none (the label is shown instead). */
+    private fun callIcon(title: String): Int {
+        val t = title.lowercase()
+        return when {
+            listOf("speaker", "مكبر", "سماعة خارجية", "haut-parleur", "lautsprecher", "hoparlör").any { it in t } ->
+                R.drawable.ic_speaker
+            listOf("mute", "كتم", "silencier", "stumm", "sessiz").any { it in t } -> R.drawable.ic_mic_off
+            listOf("keypad", "dialpad", "لوحة").any { it in t } -> R.drawable.ic_dialpad
+            else -> 0
+        }
+    }
+
+    private fun callTime(c: IslandEvent.Call): String {
+        val secs = ((System.currentTimeMillis() - c.since) / 1000).coerceAtLeast(0)
+        return "%d:%02d".format(secs / 60, secs % 60)
+    }
+
+    private fun keepCallOpen() {
+        h.removeCallbacks(closeCall)
+        h.postDelayed(closeCall, 10_000)
     }
 
     private fun inUse(): Boolean {
@@ -447,12 +496,14 @@ class IslandService : AccessibilityService() {
     private fun declineCall() {
         val c = call ?: return
         try {
-            when {
+            // The dialer's own decline / hang-up button first: Android 10+ ignores endCall() from other apps.
+            val ended = when {
+                c.decline != null -> { sendPending(c.decline); true }
                 canControlCalls() && Build.VERSION.SDK_INT >= 28 ->
                     (getSystemService(TELECOM_SERVICE) as TelecomManager).endCall()
-                c.decline != null -> sendPending(c.decline)
-                else -> openCall(c)
+                else -> false
             }
+            if (!ended) openCall(c)
         } catch (e: Exception) {
             openCall(c)
         }

@@ -52,7 +52,11 @@ sealed class IslandEvent {
         val open: PendingIntent?,
         val answer: PendingIntent?,
         val decline: PendingIntent?,
+        /** The dialer's own buttons on its call notification (e.g. Speaker), minus answer / hang up. */
+        val actions: List<CallAction> = emptyList(),
     ) : IslandEvent()
+
+    data class CallAction(val title: String, val intent: PendingIntent)
 
     data class CallGone(val key: String) : IslandEvent()
 }

@@ -190,6 +190,13 @@ class NotifListener : NotificationListenerService() {
         } catch (e: Exception) {
             null
         }
+        val answer = intent("android.answerIntent")
+        val decline = intent("android.declineIntent") ?: intent("android.hangUpIntent")
+        val actions = n.actions.orEmpty().mapNotNull { a ->
+            val pi = a.actionIntent ?: return@mapNotNull null
+            if (pi == answer || pi == decline) null
+            else IslandEvent.CallAction(a.title?.toString().orEmpty(), pi)
+        }
         callKey = sbn.key
         IslandBus.post(
             IslandEvent.Call(
@@ -200,8 +207,9 @@ class NotifListener : NotificationListenerService() {
                 ringing = ringing,
                 since = if (n.`when` > 0) n.`when` else System.currentTimeMillis(),
                 open = n.contentIntent ?: n.fullScreenIntent,
-                answer = intent("android.answerIntent"),
-                decline = intent("android.declineIntent") ?: intent("android.hangUpIntent"),
+                answer = answer,
+                decline = decline,
+                actions = actions,
             )
         )
     }
