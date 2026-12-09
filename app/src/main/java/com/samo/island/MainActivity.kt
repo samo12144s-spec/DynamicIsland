@@ -30,6 +30,19 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btnBattery).setOnClickListener {
             open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
+        findViewById<Button>(R.id.btnTest).setOnClickListener {
+            // A pretend message, straight to the island (no real notification is posted).
+            val logo = applicationInfo.loadIcon(packageManager)
+            IslandBus.post(
+                IslandEvent.Notif(
+                    title = "أحمد",
+                    text = "وصلت؟ أنا ناطرك قدام الباب من ربع ساعة، انزل بسرعة 👋",
+                    icon = logo, intent = null, pkg = packageName,
+                    app = getString(R.string.app_name), appIcon = logo, color = Accent.fromIcon(logo),
+                )
+            )
+            moveTaskToBack(true)   // go home so the island is easy to see
+        }
         findViewById<Button>(R.id.btnSamsung).setOnClickListener {
             // Samsung's notification page (pop-up style, Live notifications); general settings as a fallback.
             open(Intent("android.settings.NOTIFICATION_SETTINGS"))

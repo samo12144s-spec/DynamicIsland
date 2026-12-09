@@ -63,6 +63,13 @@
             android:text="منع سامسونج من إيقاف التطبيق (البطارية)" />
 
         <Button
+            android:id="@+id/btnTest"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:text="جرّب إشعار على الجزيرة" />
+
+        <Button
             android:id="@+id/btnSamsung"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
