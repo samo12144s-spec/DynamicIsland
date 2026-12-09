@@ -38,6 +38,23 @@ sealed class IslandEvent {
     ) : IslandEvent()
 
     object MediaGone : IslandEvent()
+
+    /** A phone call (from the dialer's call notification). */
+    data class Call(
+        val key: String,
+        val name: String,
+        val icon: Drawable?,
+        val pkg: String,
+        /** true = ringing, false = in progress. */
+        val ringing: Boolean,
+        /** When the call started (System.currentTimeMillis), for the timer. */
+        val since: Long,
+        val open: PendingIntent?,
+        val answer: PendingIntent?,
+        val decline: PendingIntent?,
+    ) : IslandEvent()
+
+    data class CallGone(val key: String) : IslandEvent()
 }
 
 /** In-process bridge between the notification listener, the overlay service and the settings screen. */

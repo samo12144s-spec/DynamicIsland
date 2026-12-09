@@ -13,7 +13,7 @@ import android.graphics.Shader
 /**
  * Debug-only test hook. Examples:
  *   adb shell am broadcast -a com.samo.island.DEMO -p com.samo.island --es type notif
- *   adb shell am broadcast -a com.samo.island.DEMO -p com.samo.island --es type media
+ *   adb shell am broadcast -a com.samo.island.DEMO -p com.samo.island --es type media [--es pkg <music app>]
  *   adb shell am broadcast -a com.samo.island.DEMO -p com.samo.island --es type charge
  *   adb shell am broadcast -a com.samo.island.DEMO -p com.samo.island --es type clear
  */
@@ -39,7 +39,7 @@ class DemoReceiver : BroadcastReceiver() {
                         art = art,
                         color = Color.parseColor("#FF8A5C"),
                         playing = i.getBooleanExtra("playing", true),
-                        pkg = c.packageName,
+                        pkg = i.getStringExtra("pkg") ?: c.packageName,
                         duration = 214_000,
                         position = 83_000,
                         positionAt = android.os.SystemClock.elapsedRealtime(),

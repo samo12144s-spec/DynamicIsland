@@ -2,6 +2,7 @@ package com.samo.island
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -21,6 +22,7 @@ class NotifListener : NotificationListenerService() {
     private var sessions: MediaSessionManager? = null
     private var controller: MediaController? = null
     private val lastShown = HashMap<String, String>()
+    private var callKey: String? = null
 
     private val mediaCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = pushMedia()
@@ -128,8 +130,11 @@ class NotifListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
-        if (sbn.isOngoing) return
         val n = sbn.notification ?: return
+        if (n.category == Notification.CATEGORY_CALL) {
+            postCall(sbn, n); return
+        }
+        if (sbn.isOngoing) return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         if (n.category == Notification.CATEGORY_TRANSPORT) return
 
@@ -170,7 +175,48 @@ class NotifListener : NotificationListenerService() {
         IslandBus.post(IslandEvent.Notif(title, text, icon, n.contentIntent, sbn.packageName, app))
     }
 
+    /** Ringing or in-progress call, read from the dialer's call notification. */
+    private fun postCall(sbn: StatusBarNotification, n: Notification) {
+        val ex = n.extras ?: return
+        val name = (ex.getCharSequence(Notification.EXTRA_TITLE)
+            ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
+        // CallStyle (Android 12+) says the call type; otherwise a full-screen intent means it's ringing.
+        val type = ex.getInt("android.callType", 0)
+        val ringing = if (type != 0) type == CALL_INCOMING || type == CALL_SCREENING else n.fullScreenIntent != null
+        @Suppress("DEPRECATION")
+        fun intent(key: String) = ex.getParcelable<PendingIntent>(key)
+        val icon = try {
+            n.getLargeIcon()?.loadDrawable(this)
+        } catch (e: Exception) {
+            null
+        }
+        callKey = sbn.key
+        IslandBus.post(
+            IslandEvent.Call(
+                key = sbn.key,
+                name = name,
+                icon = icon,
+                pkg = sbn.packageName,
+                ringing = ringing,
+                since = if (n.`when` > 0) n.`when` else System.currentTimeMillis(),
+                open = n.contentIntent ?: n.fullScreenIntent,
+                answer = intent("android.answerIntent"),
+                decline = intent("android.declineIntent") ?: intent("android.hangUpIntent"),
+            )
+        )
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.key == callKey) {
+            callKey = null
+            IslandBus.post(IslandEvent.CallGone(sbn.key))
+        }
         lastShown.remove(sbn.key)
+    }
+
+    companion object {
+        // Notification.CallStyle call types (EXTRA_CALL_TYPE)
+        private const val CALL_INCOMING = 1
+        private const val CALL_SCREENING = 3
     }
 }

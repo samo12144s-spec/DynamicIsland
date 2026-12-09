@@ -25,11 +25,14 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
 private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+
+enum class IconShape { CIRCLE, ROUNDED, PLAIN }
 
 /**
  * The black island, styled after the HyperOS look:
@@ -43,6 +46,9 @@ class IslandView(context: Context) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private fun px(v: Float): Int = (v * density).toInt()
 
+    /** Window offset from the top of the screen, in px (set by IslandService). */
+    var offsetY: Int = 0
+
     var idleW: Int = px(Prefs.DEF_IW.toFloat())
     var idleH: Int = px(Prefs.DEF_IH.toFloat())
 
@@ -50,14 +56,21 @@ class IslandView(context: Context) : FrameLayout(context) {
     var longAction: () -> Unit = {}
     var outsideAction: () -> Unit = {}
     var swipeUpAction: () -> Unit = {}
+    /** +1 = swiped left (next), -1 = swiped right (previous). */
+    var swipeSideAction: (Int) -> Unit = {}
     var prevAction: () -> Unit = {}
     var playAction: () -> Unit = {}
     var nextAction: () -> Unit = {}
+    var answerAction: () -> Unit = {}
+    var declineAction: () -> Unit = {}
 
     private val bg = GradientDrawable().apply {
         setColor(Color.BLACK)
         cornerRadius = 14f * density
     }
+
+    /** Media card background, lit by the album-art colour. Separate from [bg] so black stays black. */
+    private val glowBg = GradientDrawable().apply { orientation = GradientDrawable.Orientation.TOP_BOTTOM }
 
     private val pill = FrameLayout(context).apply {
         background = bg
@@ -67,9 +80,11 @@ class IslandView(context: Context) : FrameLayout(context) {
 
     // ---------- split: [left of camera] (camera) [right of camera] ----------
     private val sIcon = ImageView(context)
+    private val sBadge = text(11f, Color.parseColor("#99FFFFFF"), true)
     private val sText = text(13f, Color.WHITE, true)
     private val sBars = WaveBars(context)
     private val sGap = View(context)
+    private val liquid = LiquidFill(context).apply { visibility = View.GONE }
 
     private val split = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -78,6 +93,9 @@ class IslandView(context: Context) : FrameLayout(context) {
         visibility = View.GONE
         val left = FrameLayout(context).apply {
             addView(sIcon, LayoutParams(px(24f), px(24f), Gravity.START or Gravity.CENTER_VERTICAL))
+            addView(sBadge, LayoutParams(WRAP, WRAP, Gravity.START or Gravity.CENTER_VERTICAL).apply {
+                marginStart = px(30f)
+            })
         }
         val right = FrameLayout(context).apply {
             addView(sText, LayoutParams(WRAP, WRAP, Gravity.END or Gravity.CENTER_VERTICAL))
@@ -124,6 +142,23 @@ class IslandView(context: Context) : FrameLayout(context) {
         }
     }
 
+    private val btnDecline = roundButton(R.drawable.ic_call_end, RED) { declineAction() }
+    private val btnAnswer = roundButton(R.drawable.ic_call, GREEN) { answerAction() }
+    private val callButtons = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        addView(btnDecline, LinearLayout.LayoutParams(px(60f), px(60f)).apply { marginEnd = px(56f) })
+        addView(btnAnswer, LinearLayout.LayoutParams(px(60f), px(60f)))
+    }
+
+    /** A dimmer pill peeking out under the island when more notifications are waiting behind. */
+    private val stackBg = GradientDrawable().apply { setColor(Color.parseColor("#3A3A3C")) }
+    private val stack = View(context).apply {
+        background = stackBg
+        visibility = View.GONE
+    }
+
     private val cardTop = LinearLayout(context)
     private val card = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -149,6 +184,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         addView(cardTop, LinearLayout.LayoutParams(MATCH, WRAP))
         addView(progressBox, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(16f) })
         addView(controls, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(4f) })
+        addView(callButtons, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(16f) })
     }
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
@@ -160,7 +196,9 @@ class IslandView(context: Context) : FrameLayout(context) {
             longAction()
         }
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
-            if (velocityY < -500) swipeUpAction() else if (velocityY > 500) tapAction()
+            if (abs(velocityX) > abs(velocityY)) {
+                if (abs(velocityX) > 500) swipeSideAction(if (velocityX < 0) 1 else -1)
+            } else if (velocityY < -500) swipeUpAction() else if (velocityY > 500) tapAction()
             return true
         }
     })
@@ -184,8 +222,10 @@ class IslandView(context: Context) : FrameLayout(context) {
     }
 
     init {
+        pill.addView(liquid, LayoutParams(MATCH, MATCH))
         pill.addView(split, LayoutParams(idleW, idleH, Gravity.CENTER))
         pill.addView(card, LayoutParams(idleW, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        addView(stack, LayoutParams(idleW, idleH, Gravity.CENTER_HORIZONTAL))
         addView(pill, LayoutParams(idleW, idleH, Gravity.CENTER_HORIZONTAL))
         pill.setOnTouchListener { _, e -> gestures.onTouchEvent(e) }
     }
@@ -208,24 +248,28 @@ class IslandView(context: Context) : FrameLayout(context) {
     fun showIdle() {
         ensureVisible()
         stopMedia()
+        liquid.stop()
         fade(split, false)
         fade(card, false)
         sBars.playing = false
-        morph(idleW, idleH, idleH / 2f, expand = false)
+        morph(idleW, idleH, idleH / 2f, top = 0, expand = false)
     }
 
     /**
      * Grows the pill sideways around the camera.
-     * @param round  clip the left icon to a circle (app icons, album art) instead of drawing it as-is
+     * @param shape  how the left icon is clipped: circle (people / app icons), rounded square (album art), or as-is
      * @param bars   null = no equalizer, true = moving, false = still
      * @param sideDp width of each side next to the camera
      */
     fun showSplit(
         icon: Drawable?,
-        round: Boolean,
+        shape: IconShape,
         iconTint: Int?,
         right: CharSequence?,
+        badge: CharSequence? = null,
         rightColor: Int,
+        /** Charging: fill the island with liquid up to this level (0..1); null = no fill. */
+        fill: Float? = null,
         bars: Boolean?,
         barColor: Int,
         sideDp: Float,
@@ -233,11 +277,19 @@ class IslandView(context: Context) : FrameLayout(context) {
         ensureVisible()
         stopMedia()
         sIcon.setImageDrawable(icon?.mutate())
-        sIcon.scaleType = if (round) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+        sIcon.scaleType =
+            if (shape == IconShape.PLAIN) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
         if (iconTint != null) sIcon.setColorFilter(iconTint) else sIcon.clearColorFilter()
-        if (round) circle(sIcon) else { sIcon.clipToOutline = false }
+        when (shape) {
+            IconShape.CIRCLE -> circle(sIcon)
+            IconShape.ROUNDED -> rounded(sIcon, 7f * density)
+            IconShape.PLAIN -> sIcon.clipToOutline = false
+        }
         sIcon.visibility = if (icon != null) View.VISIBLE else View.INVISIBLE
 
+        if (fill != null) liquid.start(fill, rightColor) else liquid.stop()
+        sBadge.text = badge ?: ""
+        sBadge.visibility = if (badge.isNullOrEmpty()) View.GONE else View.VISIBLE
         sText.text = right ?: ""
         sText.setTextColor(rightColor)
         sText.visibility = if (right.isNullOrEmpty()) View.GONE else View.VISIBLE
@@ -248,23 +300,28 @@ class IslandView(context: Context) : FrameLayout(context) {
 
         val h = max(idleH, px(32f))
         val side = px(sideDp)
-        val w = min(idleW + 2 * side, maxWidth())
         val pad = px(10f)
+        // Empty middle over the camera; stays at least 12dp even when the idle dot is camera-sized.
+        val gap = max(idleW - 2 * pad, px(12f))
+        val w = min(gap + 2 * pad + 2 * side, maxWidth())
         split.setPadding(pad, 0, pad, 0)
-        sGap.layoutParams = (sGap.layoutParams as LinearLayout.LayoutParams).apply { width = idleW - 2 * pad }
+        sGap.layoutParams = (sGap.layoutParams as LinearLayout.LayoutParams).apply { width = gap }
         split.layoutParams = (split.layoutParams as LayoutParams).apply { width = w; height = h }
 
         fade(card, false)
         fade(split, true)
-        morph(w, h, h / 2f, expand = true)
+        morph(w, h, h / 2f, top = 0, expand = true)
     }
 
-    fun showNotifCard(icon: Drawable?, app: CharSequence, title: CharSequence, text: CharSequence) {
+    fun showNotifCard(
+        icon: Drawable?, app: CharSequence, title: CharSequence, text: CharSequence, counter: CharSequence? = null,
+    ) {
         ensureVisible()
         stopMedia()
+        liquid.stop()
         setIcon(icon, 44f, oval = true)
-        cApp.text = app
-        cApp.visibility = if (app.isEmpty()) View.GONE else View.VISIBLE
+        cApp.text = listOf(app, counter ?: "").filter { it.isNotEmpty() }.joinToString("  ·  ")
+        cApp.visibility = if (cApp.text.isEmpty()) View.GONE else View.VISIBLE
         cTitle.text = title
         cSub.text = text
         cSub.maxLines = 3
@@ -272,12 +329,14 @@ class IslandView(context: Context) : FrameLayout(context) {
         cBars.visibility = View.GONE
         progressBox.visibility = View.GONE
         controls.visibility = View.GONE
+        callButtons.visibility = View.GONE
         card.layoutDirection = dirOf(title, text)
         openCard()
     }
 
     fun showMediaCard(art: Drawable?, m: IslandEvent.Media) {
         ensureVisible()
+        liquid.stop()
         setIcon(art, 56f, oval = false)
         cApp.visibility = View.GONE
         cTitle.text = m.title
@@ -291,8 +350,10 @@ class IslandView(context: Context) : FrameLayout(context) {
         progress.color = m.color
         progressBox.visibility = if (m.duration > 0) View.VISIBLE else View.GONE
         controls.visibility = View.VISIBLE
+        callButtons.visibility = View.GONE
         btnPlay.setImageResource(if (m.playing) R.drawable.ic_pause else R.drawable.ic_play)
         card.layoutDirection = dirOf(m.title, m.artist)
+        glow(m.color)
 
         media = m
         removeCallbacks(ticker)
@@ -300,9 +361,63 @@ class IslandView(context: Context) : FrameLayout(context) {
         openCard()
     }
 
+    /** Incoming call: caller, plus red (decline) and green (answer) buttons. */
+    fun showCallCard(icon: Drawable?, name: CharSequence, label: CharSequence) {
+        ensureVisible()
+        stopMedia()
+        liquid.stop()
+        setIcon(icon ?: context.getDrawable(R.drawable.ic_call)?.mutate()?.apply { setTint(Color.WHITE) }, 48f, oval = true)
+        cIcon.setBackgroundColor(if (icon == null) Color.parseColor("#3A3A3C") else Color.TRANSPARENT)
+        cApp.text = label
+        cApp.visibility = View.VISIBLE
+        cTitle.text = name
+        cSub.visibility = View.GONE
+        cBars.visibility = View.GONE
+        progressBox.visibility = View.GONE
+        controls.visibility = View.GONE
+        callButtons.visibility = View.VISIBLE
+        card.layoutDirection = dirOf(name)
+        openCard()
+    }
+
+    /** How many notifications are waiting; 2+ shows the stacked pill underneath. */
+    fun setStacked(count: Int) {
+        val on = count > 1
+        if (on == (stack.visibility == View.VISIBLE)) return
+        stack.visibility = if (on) View.VISIBLE else View.GONE
+        setPadding(0, 0, 0, if (on) px(7f) else 0)
+        syncStack()
+    }
+
+    private fun syncStack() {
+        if (stack.visibility != View.VISIBLE) return
+        val p = pill.layoutParams as LayoutParams
+        val lp = stack.layoutParams as LayoutParams
+        lp.width = max(1, p.width - px(28f))
+        lp.height = p.height
+        lp.topMargin = p.topMargin + px(7f)
+        stack.layoutParams = lp
+        stackBg.cornerRadius = bg.cornerRadius
+    }
+
+    /**
+     * Slides the content in after flipping to another notification.
+     * dir: +1 / -1 = from the right / left, 0 = up from below.
+     */
+    fun slide(dir: Int) {
+        val v = if (card.visibility == View.VISIBLE) card else split
+        v.animate().cancel()
+        if (dir == 0) v.translationY = px(18f).toFloat() else v.translationX = dir * px(36f).toFloat()
+        v.alpha = 0.2f
+        v.animate().translationX(0f).translationY(0f).alpha(1f).setStartDelay(0).setDuration(240)
+            .setInterpolator(DecelerateInterpolator()).start()
+    }
+
     fun hideAll() {
         anim?.cancel()
+        setStacked(0)
         stopMedia()
+        liquid.stop()
         sBars.playing = false
         cBars.playing = false
         pill.animate().alpha(0f).setDuration(150).withEndAction {
@@ -322,15 +437,47 @@ class IslandView(context: Context) : FrameLayout(context) {
         val h = card.measuredHeight
         fade(split, false)
         fade(card, true)
-        morph(w, h, 32f * density, expand = true)
+        morph(w, h, 32f * density, top = cardTop(), expand = true)
     }
 
+    /** Cards open just below the status bar instead of covering it. */
+    private fun cardTop(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val bar = if (id > 0) resources.getDimensionPixelSize(id) else px(28f)
+        return max(0, bar + px(6f) - offsetY)
+    }
+
+    /** Leaving the media card: back to a plain black island. */
     private fun stopMedia() {
         media = null
         removeCallbacks(ticker)
+        glow(null)
     }
 
+    /** Dark card lit from below by the album-art colour; null = plain black. */
+    private fun glow(color: Int?) {
+        if (color == null) {
+            pill.background = bg
+            return
+        }
+        glowBg.colors = intArrayOf(
+            mix(color, 0.10f),
+            mix(color, 0.16f),
+            mix(color, 0.42f),
+        )
+        glowBg.cornerRadius = bg.cornerRadius
+        pill.background = glowBg
+    }
+
+    /** [amount] of [color] over black. */
+    private fun mix(color: Int, amount: Float): Int = Color.rgb(
+        (Color.red(color) * amount).toInt(),
+        (Color.green(color) * amount).toInt(),
+        (Color.blue(color) * amount).toInt(),
+    )
+
     private fun setIcon(d: Drawable?, sizeDp: Float, oval: Boolean) {
+        cIcon.setBackgroundColor(Color.TRANSPARENT)
         cIcon.setImageDrawable(d)
         cIcon.visibility = if (d != null) View.VISIBLE else View.GONE
         cIcon.layoutParams = cIcon.layoutParams.apply { width = px(sizeDp); height = px(sizeDp) }
@@ -353,12 +500,13 @@ class IslandView(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun morph(w: Int, h: Int, radius: Float, expand: Boolean) {
-        val lp = pill.layoutParams
+    private fun morph(w: Int, h: Int, radius: Float, top: Int, expand: Boolean) {
+        val lp = pill.layoutParams as LayoutParams
         val w0 = lp.width
         val h0 = lp.height
+        val t0 = lp.topMargin
         val r0 = bg.cornerRadius
-        if (w0 == w && h0 == h && r0 == radius) return
+        if (w0 == w && h0 == h && t0 == top && r0 == radius) return
         anim?.cancel()
         val growing = expand && (w > w0 || h > h0)
         anim = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -368,8 +516,12 @@ class IslandView(context: Context) : FrameLayout(context) {
                 val f = a.animatedValue as Float
                 lp.width = max(1, (w0 + (w - w0) * f).toInt())
                 lp.height = max(1, (h0 + (h - h0) * f).toInt())
-                bg.cornerRadius = r0 + (radius - r0) * f.coerceIn(0f, 1f)
+                lp.topMargin = max(0, (t0 + (top - t0) * f).toInt())
+                val r = r0 + (radius - r0) * f.coerceIn(0f, 1f)
+                bg.cornerRadius = r
+                glowBg.cornerRadius = r
                 pill.layoutParams = lp
+                syncStack()
             }
             start()
         }
@@ -377,6 +529,7 @@ class IslandView(context: Context) : FrameLayout(context) {
 
     private fun fade(v: View, show: Boolean) {
         if (show) {
+            if (v.visibility == View.VISIBLE && v.alpha == 1f) return   // already showing
             v.visibility = View.VISIBLE
             v.scaleX = 0.94f; v.scaleY = 0.94f
             v.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(120).setDuration(260).start()
@@ -407,6 +560,8 @@ class IslandView(context: Context) : FrameLayout(context) {
     }
 
     private fun text(size: Float, color: Int, bold: Boolean) = TextView(context).apply {
+        // Line up with the layout (icon side), whatever language the text is in.
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         textSize = size
         setTextColor(color)
         maxLines = 1
@@ -423,6 +578,15 @@ class IslandView(context: Context) : FrameLayout(context) {
         setOnClickListener { click() }
     }
 
+    private fun roundButton(res: Int, color: Int, click: () -> Unit) = ImageButton(context).apply {
+        setImageResource(res)
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        val pad = px(16f)
+        setPadding(pad, pad, pad, pad)
+        setOnClickListener { click() }
+    }
+
     private fun time(ms: Long): String {
         val s = ms / 1000
         return "%d:%02d".format(s / 60, s % 60)
@@ -431,5 +595,7 @@ class IslandView(context: Context) : FrameLayout(context) {
     companion object {
         private val SPRING: TimeInterpolator = OvershootInterpolator(0.9f)
         private val SETTLE: TimeInterpolator = DecelerateInterpolator(1.6f)
+        private val RED = Color.parseColor("#FF3B30")
+        private val GREEN = Color.parseColor("#30D158")
     }
 }

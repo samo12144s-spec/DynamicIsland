@@ -62,6 +62,18 @@
             android:layout_height="wrap_content"
             android:text="منع سامسونج من إيقاف التطبيق (البطارية)" />
 
+        <Button
+            android:id="@+id/btnCalls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="الرد على المكالمات من الجزيرة" />
+
+        <TextView
+            android:id="@+id/statusCalls"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

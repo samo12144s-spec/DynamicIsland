@@ -1,6 +1,8 @@
 package com.samo.island
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.BatteryManager
 import android.os.Bundle
@@ -28,11 +30,14 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btnBattery).setOnClickListener {
             open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
+        findViewById<Button>(R.id.btnCalls).setOnClickListener {
+            requestPermissions(arrayOf(Manifest.permission.ANSWER_PHONE_CALLS), 1)
+        }
 
         bindSeek(R.id.seekY, R.id.lblY, "البعد عن أعلى الشاشة", Prefs.Y, Prefs.DEF_Y, 0, 60)
         bindSeek(R.id.seekX, R.id.lblX, "الإزاحة يمين / يسار", Prefs.X, Prefs.DEF_X, -60, 60)
-        bindSeek(R.id.seekW, R.id.lblW, "عرض الجزيرة", Prefs.IW, Prefs.DEF_IW, 40, 200)
-        bindSeek(R.id.seekH, R.id.lblH, "ارتفاع الجزيرة", Prefs.IH, Prefs.DEF_IH, 18, 50)
+        bindSeek(R.id.seekW, R.id.lblW, "عرض الجزيرة", Prefs.IW, Prefs.DEF_IW, 8, 200)
+        bindSeek(R.id.seekH, R.id.lblH, "ارتفاع الجزيرة", Prefs.IH, Prefs.DEF_IH, 8, 50)
 
         bindSwitch(R.id.swIdle, Prefs.IDLE)
         bindSwitch(R.id.swNotif, Prefs.NOTIF)
@@ -64,6 +69,17 @@ class MainActivity : Activity() {
         val notif = isNotifAccessOn()
         findViewById<TextView>(R.id.statusAcc).text = if (acc) "✅ مفعّلة" else "❌ غير مفعّلة"
         findViewById<TextView>(R.id.statusNotif).text = if (notif) "✅ مسموح" else "❌ غير مسموح"
+        updateCallStatus()
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, perms, results)
+        updateCallStatus()
+    }
+
+    private fun updateCallStatus() {
+        val ok = checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
+        findViewById<TextView>(R.id.statusCalls).text = if (ok) "✅ مسموح" else "❌ غير مسموح"
     }
 
     private fun checkRunning(): Boolean {
