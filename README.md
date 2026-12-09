@@ -8,14 +8,28 @@
 - **الحركات**: ضغطة = تكبير، ضغطة مطولة = فتح التطبيق، سحب لفوق = إخفاء.
 - تختفي تلقائياً بالوضع الأفقي (فيديو وألعاب).
 
-## بناء التطبيق من الجوال بدون كمبيوتر (GitHub)
+## تنزيل التطبيق (GitHub Actions)
 
-1. اعمل حساب على github.com وافتح الموقع من المتصفح (فعّل "عرض سطح المكتب" إذا الأزرار ناقصة).
-2. **New repository** ← اسم مثل `DynamicIsland` ← **Create**.
-3. **Add file ← Upload files** ← ارفع ملف `DynamicIsland.zip` كما هو ← **Commit changes**.
-4. **Add file ← Create new file** ← اكتب الاسم بالضبط: `.github/workflows/build.yml` ← الصق محتوى ملف `build.yml` ← **Commit changes**.
-5. افتح تبويب **Actions** ← انتظر 3-5 دقائق حتى تصير العلامة ✅ خضراء.
-6. افتح البناء ← تحت **Artifacts** نزّل `DynamicIsland-APK` ← فك الضغط ← ثبّت `app-debug.apk`.
+كل تعديل يُرفع على المستودع يبني APK تلقائياً.
+
+1. افتح تبويب **Actions** ← اختر آخر بناء عليه ✅ خضراء.
+2. تحت **Artifacts** نزّل `DynamicIsland-APK` ← فك الضغط ← ثبّت `app-debug.apk`.
+
+كل نسخة موقّعة بنفس المفتاح (محفوظ في **Settings ← Secrets and variables ← Actions**)، فالنسخة الجديدة تتثبّت فوق القديمة بدون حذف، والأذونات تبقى مفعّلة.
+أول مرة فقط: إذا كانت عندك نسخة قديمة من قبل هذا التغيير، احذفها مرة وحدة وثبّت الجديدة.
+
+## تعديل الكود
+
+الكود موجود مباشرة في المستودع:
+
+| الملف | شغلته |
+|---|---|
+| `app/src/main/java/com/samo/island/IslandService.kt` | خدمة إمكانية الوصول، ترسم الجزيرة وفيها منطق الحالات |
+| `app/src/main/java/com/samo/island/IslandView.kt` | شكل الجزيرة والأنيميشن |
+| `app/src/main/java/com/samo/island/NotifListener.kt` | قراءة الإشعارات والموسيقى |
+| `app/src/main/java/com/samo/island/IslandBus.kt` | ربط الأحداث بين الخدمات + الإعدادات |
+| `app/src/main/java/com/samo/island/MainActivity.kt` | شاشة الإعدادات |
+| `app/src/main/java/com/samo/island/WaveBars.kt` | موجات الموسيقى |
 
 ## بعد التثبيت (مهم على سامسونج)
 
