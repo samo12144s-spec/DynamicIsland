@@ -55,7 +55,7 @@ class DemoReceiver : BroadcastReceiver() {
                 IslandEvent.Charging(i.getIntExtra("level", 64), i.getBooleanExtra("plugged", true))
             )
             "clear" -> IslandBus.post(IslandEvent.MediaGone)
-            "torch" -> IslandBus.post(IslandEvent.Torch(i.getBooleanExtra("on", true)))
+            "torch" -> IslandBus.post(IslandEvent.Torch(i.getBooleanExtra("on", true), i.getIntExtra("max", 0)))
             "nav" -> IslandBus.post(
                 IslandEvent.Nav(
                     key = "demo-nav",

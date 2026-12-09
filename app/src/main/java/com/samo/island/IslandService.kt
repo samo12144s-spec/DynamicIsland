@@ -59,11 +59,22 @@ class IslandService : AccessibilityService() {
     private var torchOn = false
     /** Swiped away to the left: music / maps / call / flashlight stay as a dot until swiped back. */
     private var hidden = false
+    private var torchOpen = false
+    private var torchId: String? = null
+    private var torchMax = 1          // brightness levels the flash supports (1 = on/off only)
+    private var torchLevel = 1
+    private val closeTorch = Runnable { torchOpen = false; render() }
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
             torches[cameraId] = enabled
+            if (enabled) torchId = cameraId
             val on = torches.values.any { it }
             if (on != torchOn) onEvent(IslandEvent.Torch(on))
+        }
+
+        override fun onTorchStrengthLevelChanged(cameraId: String, newStrengthLevel: Int) {
+            torchLevel = newStrengthLevel
+            if (torchOn) render()
         }
     }
 
@@ -108,8 +119,20 @@ class IslandService : AccessibilityService() {
         val v = IslandView(this)
         v.tapAction = { onTap() }
         v.longAction = { openCurrent() }
+        v.torchOffAction = {
+            setTorch(false)
+            torchOpen = false; torchOn = false
+            h.removeCallbacks(closeTorch)
+            render()
+        }
+        v.torchLevelAction = { l ->
+            setTorchLevel(l)
+            keepTorchOpen()
+        }
         v.outsideAction = {
-            if (navOpen) {
+            if (torchOpen) {
+                h.removeCallbacks(closeTorch); closeTorch.run()
+            } else if (navOpen) {
                 h.removeCallbacks(closeNav); closeNav.run()
             } else if (callOpen) {
                 h.removeCallbacks(closeCall); closeCall.run()
@@ -278,6 +301,9 @@ class IslandService : AccessibilityService() {
             }
             is IslandEvent.Torch -> {
                 torchOn = e.on && p.getBoolean(Prefs.TORCH, true)
+                if (!torchOn) torchOpen = false
+                else if (e.demoMax > 0) { torchMax = e.demoMax; torchLevel = (e.demoMax + 1) / 2 }
+                else readTorch()
                 render()
             }
             is IslandEvent.Nav -> {
@@ -325,7 +351,13 @@ class IslandService : AccessibilityService() {
                 render()
                 return
             }
-            if (torchOn) { setTorch(false); return }
+            if (torchOn) {
+                // Flashlight: tap opens the card with brightness and off; tap again closes it.
+                torchOpen = !torchOpen
+                if (torchOpen) keepTorchOpen() else h.removeCallbacks(closeTorch)
+                render()
+                return
+            }
         }
         if (c != null && temp == null) {
             // In a call: tap opens the card with speaker / keypad / hang up, tap again closes it.
@@ -520,9 +552,13 @@ class IslandService : AccessibilityService() {
                     right = n.title.ifEmpty { n.text }, rightColor = Color.WHITE, bars = null,
                     barColor = Color.WHITE, sideDp = 88f)
 
+            torchOn && torchOpen ->
+                v.showTorchCard(torchLevel, torchMax,
+                    if (torchMax > 1) "السطوع ${(torchLevel * 100) / torchMax}%" else "شغّال")
+
             torchOn ->
-                v.showSplit(getDrawable(R.drawable.ic_flashlight), shape = IconShape.PLAIN, iconTint = YELLOW,
-                    right = "الكشاف", rightColor = YELLOW, bars = null, barColor = YELLOW, sideDp = 64f)
+                v.showSplit(getDrawable(R.drawable.ic_flashlight), shape = IconShape.PLAIN, iconTint = Color.WHITE,
+                    right = "الكشاف", rightColor = Color.WHITE, bars = null, barColor = Color.WHITE, sideDp = 64f)
 
             m != null && expanded ->
                 v.showMediaCard(artOf(m), m)
@@ -576,6 +612,40 @@ class IslandService : AccessibilityService() {
         } catch (e: Exception) {
         }
         render()
+    }
+
+    private fun keepTorchOpen() {
+        h.removeCallbacks(closeTorch)
+        h.postDelayed(closeTorch, 8000)
+    }
+
+    /** How bright the flash can go and how bright it is now (Android 13+; older phones: on/off only). */
+    private fun readTorch() {
+        if (Build.VERSION.SDK_INT < 33) { torchMax = 1; torchLevel = 1; return }
+        try {
+            val cm = getSystemService(CAMERA_SERVICE) as CameraManager
+            val id = torchId ?: cm.cameraIdList.firstOrNull {
+                cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return
+            torchId = id
+            torchMax = cm.getCameraCharacteristics(id)
+                .get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL) ?: 1
+            torchLevel = cm.getTorchStrengthLevel(id)
+        } catch (e: Exception) {
+            torchMax = 1
+        }
+    }
+
+    private fun setTorchLevel(level: Int) {
+        torchLevel = level
+        val id = torchId
+        if (Build.VERSION.SDK_INT >= 33 && id != null) {
+            try {
+                (getSystemService(CAMERA_SERVICE) as CameraManager).turnOnTorchWithStrengthLevel(id, level)
+            } catch (e: Exception) {
+            }
+        }
+        render()   // always, so the label and glow follow the bar
     }
 
     private fun setTorch(on: Boolean) {

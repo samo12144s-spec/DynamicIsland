@@ -63,7 +63,7 @@ sealed class IslandEvent {
     data class CallGone(val key: String) : IslandEvent()
 
     /** Flashlight on / off. */
-    data class Torch(val on: Boolean) : IslandEvent()
+    data class Torch(val on: Boolean, /** debug only: pretend the flash has this many levels */ val demoMax: Int = 0) : IslandEvent()
 
     /** Turn-by-turn navigation (Google Maps, Waze, ...), from the app's ongoing notification. */
     data class Nav(

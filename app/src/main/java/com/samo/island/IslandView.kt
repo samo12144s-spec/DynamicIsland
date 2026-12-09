@@ -67,6 +67,8 @@ class IslandView(context: Context) : FrameLayout(context) {
     var nextAction: () -> Unit = {}
     var answerAction: () -> Unit = {}
     var declineAction: () -> Unit = {}
+    var torchOffAction: () -> Unit = {}
+    var torchLevelAction: (Int) -> Unit = {}
     /** In-call card button pressed: index into the list given to showInCallCard. */
     var callButtonAction: (Int) -> Unit = {}
 
@@ -120,7 +122,7 @@ class IslandView(context: Context) : FrameLayout(context) {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             addView(sText, LinearLayout.LayoutParams(0, WRAP, 1f))
             addView(sBadge, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = px(6f) })
-            addView(sBars, LinearLayout.LayoutParams(px(20f), px(14f)))
+            addView(sBars, LinearLayout.LayoutParams(px(28f), px(14f)))
         }
         addView(left, LinearLayout.LayoutParams(0, MATCH, 1f))
         addView(sGap, LinearLayout.LayoutParams(0, MATCH))
@@ -166,6 +168,10 @@ class IslandView(context: Context) : FrameLayout(context) {
     // Call buttons sit on the same row as the caller: [photo  name]  (red) (green)
     private val btnDecline = roundButton(R.drawable.ic_call_end, RED) { declineAction() }
     private val btnAnswer = roundButton(R.drawable.ic_call, GREEN) { answerAction() }
+    private val btnTorchOff = roundButton(R.drawable.ic_power, Color.parseColor("#3A3A3C")) { torchOffAction() }
+
+    /** Flashlight card: the brightness bar under the header. */
+    private val torchBar = BrightnessBar(context).apply { onLevel = { torchLevelAction(it) } }
 
     /** In-call: the dialer's buttons (speaker, ...) and keypad, as rounded chips under the caller. */
     private val callChips = LinearLayout(context).apply {
@@ -207,14 +213,16 @@ class IslandView(context: Context) : FrameLayout(context) {
             addView(col, LinearLayout.LayoutParams(0, WRAP, 1f).apply {
                 marginStart = px(14f); marginEnd = px(10f)
             })
-            addView(cBars, LinearLayout.LayoutParams(px(22f), px(16f)))
+            addView(cBars, LinearLayout.LayoutParams(px(32f), px(16f)))
             addView(btnDecline, LinearLayout.LayoutParams(px(46f), px(46f)).apply { marginStart = px(6f) })
             addView(btnAnswer, LinearLayout.LayoutParams(px(46f), px(46f)).apply { marginStart = px(12f) })
+            addView(btnTorchOff, LinearLayout.LayoutParams(px(46f), px(46f)).apply { marginStart = px(6f) })
         }
         addView(cardTop, LinearLayout.LayoutParams(MATCH, WRAP))
         addView(progressBox, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(16f) })
         addView(controls, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(4f) })
         addView(callChips, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(14f) })
+        addView(torchBar, LinearLayout.LayoutParams(MATCH, px(44f)).apply { topMargin = px(14f) })
     }
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
@@ -462,8 +470,51 @@ class IslandView(context: Context) : FrameLayout(context) {
         card.layoutDirection = View.LAYOUT_DIRECTION_LTR
     }
 
+    /**
+     * Flashlight card: lamp, brightness and an off button; the card glows brighter with the light.
+     * [max] = 1 means the phone can't dim its flash, so there's no bar.
+     */
+    fun showTorchCard(level: Int, max: Int, label: CharSequence) {
+        ensureVisible()
+        stopMedia()
+        liquid.stop()
+        setIcon(context.getDrawable(R.drawable.ic_flashlight)?.mutate(), 48f, oval = true)
+        cIcon.setBackgroundColor(Color.parseColor("#33FFFFFF"))
+        cIcon.scaleType = ImageView.ScaleType.FIT_CENTER
+        val p = px(11f)
+        cIcon.setPadding(p, p, p, p)
+        cApp.text = "الكشاف"
+        cApp.visibility = View.VISIBLE
+        cTitle.text = label
+        cSub.visibility = View.GONE
+        cBars.visibility = View.GONE
+        progressBox.visibility = View.GONE
+        controls.visibility = View.GONE
+        callMode(ringing = false, inCall = false, torch = true)
+        torchBar.visibility = if (max > 1) View.VISIBLE else View.GONE
+        torchBar.max = max
+        torchBar.setLevel(level)
+        card.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        card.setPadding(px(14f), px(12f), px(14f), px(14f))
+        torchGlow(level.toFloat() / max.coerceAtLeast(1))
+        openCard()
+    }
+
+    /** Soft white light rising from the bottom of the card; stronger at higher brightness. */
+    private fun torchGlow(f: Float) {
+        glowBg.colors = intArrayOf(
+            mix(Color.WHITE, 0.08f + 0.04f * f),
+            mix(Color.WHITE, 0.11f + 0.07f * f),
+            mix(Color.WHITE, 0.20f + 0.22f * f),
+        )
+        glowBg.cornerRadius = bg.cornerRadius
+        pill.background = glowBg
+    }
+
     /** Shows the call buttons that belong to the current card, hides the rest. */
-    private fun callMode(ringing: Boolean, inCall: Boolean) {
+    private fun callMode(ringing: Boolean, inCall: Boolean, torch: Boolean = false) {
+        btnTorchOff.visibility = if (torch) View.VISIBLE else View.GONE
+        if (!torch) torchBar.visibility = View.GONE
         btnAnswer.visibility = if (ringing) View.VISIBLE else View.GONE
         btnDecline.visibility = if (ringing || inCall) View.VISIBLE else View.GONE
         callChips.visibility = if (inCall) View.VISIBLE else View.GONE
@@ -621,6 +672,8 @@ class IslandView(context: Context) : FrameLayout(context) {
 
     private fun setIcon(d: Drawable?, sizeDp: Float, oval: Boolean) {
         cIcon.setBackgroundColor(Color.TRANSPARENT)
+        cIcon.scaleType = ImageView.ScaleType.CENTER_CROP
+        cIcon.setPadding(0, 0, 0, 0)
         cIcon.setImageDrawable(d)
         cIcon.visibility = if (d != null) View.VISIBLE else View.GONE
         cIcon.layoutParams = cIcon.layoutParams.apply { width = px(sizeDp); height = px(sizeDp) }

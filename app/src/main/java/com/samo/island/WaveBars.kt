@@ -17,7 +17,7 @@ class WaveBars(context: Context) : View(context) {
     private var t = 0f
 
     private val anim = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
-        duration = 1100
+        duration = 1900   // calm, not frantic
         repeatCount = ValueAnimator.INFINITE
         interpolator = LinearInterpolator()
         addUpdateListener {
@@ -55,10 +55,10 @@ class WaveBars(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val n = 4
+        val n = 6
         val bw = width / (n * 2f - 1f)
         for (i in 0 until n) {
-            val amp = if (playing) 0.3f + 0.7f * abs(sin(t + i * 1.4f)) else 0.25f
+            val amp = if (playing) 0.3f + 0.7f * abs(sin(t + i * 0.95f)) else 0.25f
             val bh = height * amp
             val x = i * bw * 2f
             val top = (height - bh) / 2f
