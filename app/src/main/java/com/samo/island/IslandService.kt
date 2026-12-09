@@ -554,7 +554,7 @@ class IslandService : AccessibilityService() {
 
             torchOn && torchOpen ->
                 v.showTorchCard(torchLevel, torchMax,
-                    if (torchMax > 1) "السطوع ${(torchLevel * 100) / torchMax}%" else "شغّال")
+                    if (torchMax > 1) "الكشاف  ·  ${(torchLevel * 100) / torchMax}%" else "الكشاف شغّال")
 
             torchOn ->
                 v.showSplit(getDrawable(R.drawable.ic_flashlight), shape = IconShape.PLAIN, iconTint = Color.WHITE,
