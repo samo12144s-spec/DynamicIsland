@@ -127,6 +127,7 @@ object Prefs {
     const val CHARGE = "charge"
     const val TORCH = "torch"
     const val NAV = "nav"
+    const val THEME = "theme"  // 0 = follow the phone, 1 = day, 2 = night
 
     const val DEF_Y = 6
     const val DEF_X = 0

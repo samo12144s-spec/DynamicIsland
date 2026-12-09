@@ -2,211 +2,292 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:background="?attr/pageBg"
+    android:fillViewport="true"
+    android:layoutDirection="rtl">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="20dp"
+        android:paddingStart="16dp"
         android:paddingTop="56dp"
-        android:paddingEnd="20dp"
-        android:paddingBottom="32dp">
+        android:paddingEnd="16dp"
+        android:paddingBottom="48dp">
 
+        <!-- ===== Header ===== -->
         <TextView
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:paddingStart="6dp"
             android:text="الجزيرة الديناميكية"
-            android:textSize="28sp"
+            android:textColor="?attr/textMain"
+            android:textSize="30sp"
             android:textStyle="bold" />
 
         <TextView
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:alpha="0.7"
-            android:text="إشعارات، موسيقى وشحن — حول كاميرا جهازك" />
+            android:layout_marginTop="2dp"
+            android:paddingStart="6dp"
+            android:text="إشعارات، موسيقى، مكالمات وخرائط حول الكاميرا"
+            android:textColor="?attr/textSub"
+            android:textSize="14sp" />
+
+        <!-- Live preview of the island with its state -->
+        <LinearLayout
+            android:id="@+id/hero"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="26dp"
+            android:background="@drawable/hero_pill"
+            android:elevation="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingEnd="18dp">
+
+            <View
+                android:id="@+id/heroDot"
+                android:layout_width="9dp"
+                android:layout_height="9dp"
+                android:background="@drawable/dot" />
+
+            <TextView
+                android:id="@+id/heroText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:textColor="#FFFFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- ===== Appearance ===== -->
+        <TextView style="@style/Section" android:text="المظهر" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:background="@drawable/seg_bg"
+            android:orientation="horizontal"
+            android:padding="4dp">
+            <TextView android:id="@+id/themeAuto" style="@style/Seg" android:text="تلقائي" android:drawableStart="@drawable/ic_auto" android:drawableTint="?attr/textMain" />
+            <TextView android:id="@+id/themeDay" style="@style/Seg" android:text="نهاري" android:drawableStart="@drawable/ic_day" android:drawableTint="?attr/textMain" />
+            <TextView android:id="@+id/themeNight" style="@style/Seg" android:text="ليلي" android:drawableStart="@drawable/ic_night" android:drawableTint="?attr/textMain" />
+        </LinearLayout>
 
         <!-- ===== Permissions ===== -->
-        <TextView
-            style="@style/Section"
-            android:text="١. الأذونات" />
+        <TextView style="@style/Section" android:text="التشغيل" />
 
-        <Button
-            android:id="@+id/btnAcc"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="تفعيل خدمة الجزيرة (إمكانية الوصول)" />
-
-        <TextView
-            android:id="@+id/statusAcc"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp" />
-
-        <Button
-            android:id="@+id/btnNotif"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="السماح بقراءة الإشعارات والموسيقى" />
-
-        <TextView
-            android:id="@+id/statusNotif"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp" />
-
-        <Button
-            android:id="@+id/btnBattery"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="منع سامسونج من إيقاف التطبيق (البطارية)" />
-
-        <Button
-            android:id="@+id/btnTest"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:text="جرّب إشعار على الجزيرة" />
-
-        <Button
-            android:id="@+id/btnSamsung"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="إلغاء جزيرة وإشعارات سامسونج المنبثقة" />
+        <LinearLayout style="@style/Card">
+            <LinearLayout android:id="@+id/btnAcc" style="@style/Row" android:clickable="true" android:focusable="true">
+                <ImageView style="@style/Tile" android:src="@drawable/ic_access" android:backgroundTint="#FF0A84FF" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="خدمة الجزيرة" />
+                    <TextView style="@style/RowSub" android:text="لازم تكون مفعّلة لتظهر الجزيرة" />
+                </LinearLayout>
+                <TextView android:id="@+id/statusAcc" style="@style/Chip" />
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+            <View style="@style/Line" />
+            <LinearLayout android:id="@+id/btnNotif" style="@style/Row" android:clickable="true" android:focusable="true">
+                <ImageView style="@style/Tile" android:src="@drawable/ic_bell" android:backgroundTint="#FFFF453A" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="قراءة الإشعارات" />
+                    <TextView style="@style/RowSub" android:text="للرسائل والموسيقى والخرائط" />
+                </LinearLayout>
+                <TextView android:id="@+id/statusNotif" style="@style/Chip" />
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+            <View style="@style/Line" />
+            <LinearLayout android:id="@+id/btnCalls" style="@style/Row" android:clickable="true" android:focusable="true">
+                <ImageView style="@style/Tile" android:src="@drawable/ic_call" android:backgroundTint="#FF30D158" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="الرد على المكالمات" />
+                    <TextView style="@style/RowSub" android:text="رد أو رفض من الجزيرة" />
+                </LinearLayout>
+                <TextView android:id="@+id/statusCalls" style="@style/Chip" />
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+            <View style="@style/Line" />
+            <LinearLayout android:id="@+id/btnBattery" style="@style/Row" android:clickable="true" android:focusable="true">
+                <ImageView style="@style/Tile" android:src="@drawable/ic_battery" android:backgroundTint="#FFFF9F0A" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="البطارية" />
+                    <TextView style="@style/RowSub" android:text="منع النظام من إيقاف التطبيق" />
+                </LinearLayout>
+                <TextView android:id="@+id/statusBattery" style="@style/Chip" />
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+        </LinearLayout>
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="8dp"
-            android:alpha="0.7"
-            android:text="حتى ما تطلع إشعارات سامسونج فوق الجزيرة: بالصفحة اللي بتنفتح أطفِ «الإشعارات المباشرة» (Live notifications)، وخلّي «نمط الإشعارات المنبثقة» على «مختصر»، أو أطفِ «منبثق» للتطبيقات اللي بدك ياها على الجزيرة بس." />
-
-        <Button
-            android:id="@+id/btnCalls"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="الرد على المكالمات من الجزيرة" />
-
-        <TextView
-            android:id="@+id/statusCalls"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:alpha="0.7"
-            android:text="إذا كان زر التفعيل رمادياً (إعداد مقيّد): افتح معلومات التطبيق ← النقاط الثلاث ⋮ ← السماح بالإعدادات المقيّدة، ثم ارجع وفعّل." />
-
-        <!-- ===== Position ===== -->
-        <TextView
-            style="@style/Section"
-            android:text="٢. ضبطها فوق الكاميرا" />
-
-        <TextView
-            android:id="@+id/lblY"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content" />
-
-        <SeekBar
-            android:id="@+id/seekY"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <TextView
-            android:id="@+id/lblX"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" />
-
-        <SeekBar
-            android:id="@+id/seekX"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <TextView
-            android:id="@+id/lblW"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" />
-
-        <SeekBar
-            android:id="@+id/seekW"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <TextView
-            android:id="@+id/lblH"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" />
-
-        <SeekBar
-            android:id="@+id/seekH"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+            style="@style/Note"
+            android:text="إذا كان التفعيل رمادياً: معلومات التطبيق ← ⋮ ← السماح بالإعدادات المقيّدة، ثم ارجع وفعّل." />
 
         <!-- ===== Features ===== -->
+        <TextView style="@style/Section" android:text="الميزات" />
+
+        <LinearLayout style="@style/Card">
+            <LinearLayout style="@style/Row">
+                <ImageView style="@style/Tile" android:src="@drawable/ic_island" android:backgroundTint="#FF5E5CE6" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="الجزيرة دائماً" />
+                    <TextView style="@style/RowSub" android:text="تبقى نقطة سوداء حول الكاميرا" />
+                </LinearLayout>
+                <Switch android:id="@+id/swIdle" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+            <View style="@style/Line" />
+            <LinearLayout style="@style/Row">
+                <ImageView style="@style/Tile" android:src="@drawable/ic_bell" android:backgroundTint="#FFFF453A" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="الإشعارات" />
+                    
+                </LinearLayout>
+                <Switch android:id="@+id/swNotif" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+            <View style="@style/Line" />
+            <LinearLayout style="@style/Row">
+                <ImageView style="@style/Tile" android:src="@drawable/ic_music" android:backgroundTint="#FFFF375F" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="الموسيقى" />
+                    
+                </LinearLayout>
+                <Switch android:id="@+id/swMedia" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+            <View style="@style/Line" />
+            <LinearLayout style="@style/Row">
+                <ImageView style="@style/Tile" android:src="@drawable/ic_bolt" android:backgroundTint="#FF30D158" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="الشحن" />
+                    
+                </LinearLayout>
+                <Switch android:id="@+id/swCharge" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+            <View style="@style/Line" />
+            <LinearLayout style="@style/Row">
+                <ImageView style="@style/Tile" android:src="@drawable/ic_flashlight" android:backgroundTint="#FF636366" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="الكشاف" />
+                    
+                </LinearLayout>
+                <Switch android:id="@+id/swTorch" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+            <View style="@style/Line" />
+            <LinearLayout style="@style/Row">
+                <ImageView style="@style/Tile" android:src="@drawable/ic_nav_arrow" android:backgroundTint="#FF0A84FF" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="الخرائط" />
+                    
+                </LinearLayout>
+                <Switch android:id="@+id/swNav" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ===== Size and position ===== -->
+        <TextView style="@style/Section" android:text="المكان والحجم" />
+
+        <LinearLayout style="@style/Card" android:paddingBottom="8dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+                android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="14dp" android:paddingBottom="6dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                        android:textSize="15sp" android:textColor="?attr/textMain" android:text="البعد عن أعلى الشاشة" />
+                    <TextView android:id="@+id/valY" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textColor="?attr/textSub" android:fontFeatureSettings="tnum" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/seekY" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" android:paddingStart="0dp" android:paddingEnd="0dp"
+                    android:progressTint="#FF0A84FF" android:thumbTint="#FFFFFFFF" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+                android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="10dp" android:paddingBottom="6dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                        android:textSize="15sp" android:textColor="?attr/textMain" android:text="يمين / يسار" />
+                    <TextView android:id="@+id/valX" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textColor="?attr/textSub" android:fontFeatureSettings="tnum" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/seekX" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" android:paddingStart="0dp" android:paddingEnd="0dp"
+                    android:progressTint="#FF0A84FF" android:thumbTint="#FFFFFFFF" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+                android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="10dp" android:paddingBottom="6dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                        android:textSize="15sp" android:textColor="?attr/textMain" android:text="العرض" />
+                    <TextView android:id="@+id/valW" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textColor="?attr/textSub" android:fontFeatureSettings="tnum" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/seekW" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" android:paddingStart="0dp" android:paddingEnd="0dp"
+                    android:progressTint="#FF0A84FF" android:thumbTint="#FFFFFFFF" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+                android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="10dp" android:paddingBottom="6dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                        android:textSize="15sp" android:textColor="?attr/textMain" android:text="الارتفاع" />
+                    <TextView android:id="@+id/valH" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textColor="?attr/textSub" android:fontFeatureSettings="tnum" />
+                </LinearLayout>
+                <SeekBar android:id="@+id/seekH" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" android:paddingStart="0dp" android:paddingEnd="0dp"
+                    android:progressTint="#FF0A84FF" android:thumbTint="#FFFFFFFF" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ===== Samsung ===== -->
+        <TextView style="@style/Section" android:text="سامسونج" />
+
+        <LinearLayout style="@style/Card">
+            <LinearLayout android:id="@+id/btnSamsung" style="@style/Row" android:clickable="true" android:focusable="true">
+                <ImageView style="@style/Tile" android:src="@drawable/ic_bell_off" android:backgroundTint="#FF8E8E93" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="إيقاف جزيرة سامسونج" />
+                    <TextView style="@style/RowSub" android:text="حتى ما تطلع إشعاراتها فوق الجزيرة" />
+                </LinearLayout>
+                
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+        </LinearLayout>
+
         <TextView
-            style="@style/Section"
-            android:text="٣. الميزات" />
+            style="@style/Note"
+            android:text="بالصفحة اللي بتنفتح: أطفِ «الإشعارات المباشرة»، وخلّي نمط الإشعارات المنبثقة على «مختصر»." />
 
-        <Switch
-            android:id="@+id/swIdle"
-            style="@style/Row"
-            android:text="إظهار الجزيرة دائماً حول الكاميرا" />
+        <!-- ===== Try it ===== -->
+        <TextView style="@style/Section" android:text="تجربة" />
 
-        <Switch
-            android:id="@+id/swNotif"
-            style="@style/Row"
-            android:text="الإشعارات" />
-
-        <Switch
-            android:id="@+id/swMedia"
-            style="@style/Row"
-            android:text="الموسيقى والوسائط" />
-
-        <Switch
-            android:id="@+id/swCharge"
-            style="@style/Row"
-            android:text="الشحن" />
-
-        <Switch
-            android:id="@+id/swTorch"
-            style="@style/Row"
-            android:text="الكشاف" />
-
-        <Switch
-            android:id="@+id/swNav"
-            style="@style/Row"
-            android:text="الخرائط والملاحة" />
-
-        <!-- ===== Test ===== -->
-        <TextView
-            style="@style/Section"
-            android:text="٤. تجربة" />
-
-        <Button
-            android:id="@+id/btnTestNotif"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="إشعار تجريبي" />
-
-        <Button
-            android:id="@+id/btnTestCharge"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="شحن تجريبي" />
+        <LinearLayout style="@style/Card">
+            <LinearLayout android:id="@+id/btnTestNotif" style="@style/Row" android:clickable="true" android:focusable="true">
+                <ImageView style="@style/Tile" android:src="@drawable/ic_bell" android:backgroundTint="#FF5E5CE6" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="إشعار تجريبي" />
+                    <TextView style="@style/RowSub" android:text="رسالة وهمية لتشوف شكلها" />
+                </LinearLayout>
+                
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+            <View style="@style/Line" />
+            <LinearLayout android:id="@+id/btnTestCharge" style="@style/Row" android:clickable="true" android:focusable="true">
+                <ImageView style="@style/Tile" android:src="@drawable/ic_bolt" android:backgroundTint="#FF30D158" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="شحن تجريبي" />
+                    <TextView style="@style/RowSub" android:text="أنيميشن الشحن بنسبة بطاريتك" />
+                </LinearLayout>
+                
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+        </LinearLayout>
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:alpha="0.7"
-            android:text="اضغط على الجزيرة لتكبيرها، اضغط مطولاً لفتح التطبيق، واسحب لفوق لإخفاء الإشعار." />
+            style="@style/Note"
+            android:layout_marginTop="22dp"
+            android:gravity="center"
+            android:text="اضغط على الجزيرة لتكبر · اضغط مطوّلاً لفتح التطبيق\nاسحب لليسار للتنقل · لليمين للإخفاء" />
     </LinearLayout>
 </ScrollView>

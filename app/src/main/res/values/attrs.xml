@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="pageBg" format="color" />
+    <attr name="cardBg" format="color" />
+    <attr name="segBg" format="color" />
+    <attr name="segSel" format="color" />
+    <attr name="textMain" format="color" />
+    <attr name="textSub" format="color" />
+    <attr name="lineColor" format="color" />
+    <attr name="heroStroke" format="color" />
+</resources>
