@@ -20,6 +20,8 @@ sealed class IslandEvent {
         val app: String = "",
         /** The app's own logo (the [icon] is often the sender's photo). */
         val appIcon: Drawable? = null,
+        /** The app's colour, for the glow behind the open card. */
+        val color: Int = android.graphics.Color.WHITE,
     ) : IslandEvent()
 
     data class Charging(val level: Int, val plugged: Boolean) : IslandEvent()
@@ -81,6 +83,7 @@ sealed class IslandEvent {
         val distance: String = "",
         val eta: String = "",
         val instruction: String = "",
+        val color: Int = android.graphics.Color.WHITE,
     ) : IslandEvent()
 
     data class NavGone(val key: String) : IslandEvent()

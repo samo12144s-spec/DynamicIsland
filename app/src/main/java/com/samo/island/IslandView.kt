@@ -420,10 +420,13 @@ class IslandView(context: Context) : FrameLayout(context) {
     fun showNotifCard(
         icon: Drawable?, app: CharSequence, title: CharSequence, text: CharSequence, counter: CharSequence? = null,
         round: Boolean = true,
+        /** The app's colour: the card glows with it. */
+        tint: Int? = null,
     ) {
         ensureVisible()
         stopMedia()
         liquid.stop()
+        glow(tint, subtle = true)
         setIcon(icon, 44f, oval = round)
         if (!round) cIcon.clipToOutline = false
         cApp.text = listOf(app, counter ?: "").filter { it.isNotEmpty() }.joinToString("  ·  ")
@@ -470,6 +473,7 @@ class IslandView(context: Context) : FrameLayout(context) {
     /** Incoming call, all on one row: photo, name, red (decline), green (answer). */
     fun showCallCard(icon: Drawable?, name: CharSequence, label: CharSequence) {
         callHeader(icon, name, label)
+        glow(GREEN, subtle = true)
         callMode(ringing = true, inCall = false)
         card.setPadding(px(14f), px(12f), px(14f), px(12f))
         openCard()
@@ -481,6 +485,7 @@ class IslandView(context: Context) : FrameLayout(context) {
      */
     fun showInCallCard(icon: Drawable?, name: CharSequence, label: CharSequence, buttons: List<Pair<Int, String>>) {
         callHeader(icon, name, label)
+        glow(GREEN, subtle = true)
         callMode(ringing = false, inCall = true)
         if (buttons != chipTitles) {
             chipTitles = buttons
@@ -733,12 +738,21 @@ class IslandView(context: Context) : FrameLayout(context) {
     }
 
     /** Dark card lit from below by the album-art colour; null = plain black. */
-    private fun glow(color: Int?) {
+    /**
+     * Card background lit by [color]. Subtle = black with just a breath of the app's colour
+     * rising from the bottom (notifications, maps, calls); otherwise the stronger music glow.
+     */
+    private fun glow(color: Int?, subtle: Boolean = false) {
         if (color == null) {
             pill.background = bg
             return
         }
-        glowBg.colors = intArrayOf(
+        glowBg.colors = if (subtle) intArrayOf(
+            Color.BLACK,
+            mix(color, 0.025f),
+            mix(color, 0.07f),
+            mix(color, 0.17f),
+        ) else intArrayOf(
             mix(color, 0.10f),
             mix(color, 0.16f),
             mix(color, 0.42f),

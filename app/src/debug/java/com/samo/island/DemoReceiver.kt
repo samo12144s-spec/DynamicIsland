@@ -28,11 +28,8 @@ class DemoReceiver : BroadcastReceiver() {
                     intent = null,
                     pkg = c.packageName,
                     app = i.getStringExtra("app") ?: "الرسائل",
-                    appIcon = try {
-                        c.packageManager.getApplicationIcon(i.getStringExtra("logo") ?: "com.google.android.apps.messaging")
-                    } catch (e: Exception) {
-                        null
-                    },
+                    appIcon = logo(c, i),
+                    color = Accent.fromIcon(logo(c, i)),
                 )
             )
             "media" -> {
@@ -72,6 +69,12 @@ class DemoReceiver : BroadcastReceiver() {
             )
             "navgone" -> IslandBus.post(IslandEvent.NavGone("demo-nav"))
         }
+    }
+
+    private fun logo(c: Context, i: Intent) = try {
+        c.packageManager.getApplicationIcon(i.getStringExtra("logo") ?: "com.google.android.apps.messaging")
+    } catch (e: Exception) {
+        null
     }
 
     private fun art(a: Int, b: Int): Bitmap {

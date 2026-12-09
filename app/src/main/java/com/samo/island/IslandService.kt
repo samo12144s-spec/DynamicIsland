@@ -587,9 +587,10 @@ class IslandService : AccessibilityService() {
 
     private fun showCard(v: IslandView, f: Item, counter: String?) {
         when (f) {
-            is Item.Note -> v.showNotifCard(f.n.icon ?: f.n.appIcon, f.n.app, f.n.title, f.n.text, counter)
+            is Item.Note -> v.showNotifCard(f.n.icon ?: f.n.appIcon, f.n.app, f.n.title, f.n.text, counter, tint = f.n.color)
             is Item.Charge -> v.showNotifCard(getDrawable(R.drawable.ic_bolt)?.mutate()?.apply { setTint(GREEN) },
-                "الشحن", "${f.c.level}%", if (f.c.plugged) "يتم الشحن" else "تم فصل الشاحن", counter, round = false)
+                "الشحن", "${f.c.level}%", if (f.c.plugged) "يتم الشحن" else "تم فصل الشاحن", counter, round = false,
+                tint = if (f.c.plugged) GREEN else GREY)
             is Item.InCall ->
                 v.showInCallCard(f.c.icon, f.c.name, "مكالمة جارية · " + callTime(f.c),
                     f.c.actions.map { callIcon(it.title) to it.title } + (R.drawable.ic_dialpad to "لوحة الأرقام"))
@@ -597,7 +598,7 @@ class IslandService : AccessibilityService() {
                 val n = f.n
                 val head = listOf(n.app, n.eta, counter.orEmpty()).filter { it.isNotEmpty() }.joinToString("  ·  ")
                 v.showNotifCard(n.icon ?: getDrawable(R.drawable.ic_nav_arrow), head,
-                    n.distance.ifEmpty { n.title }, n.instruction.ifEmpty { n.text }, null, round = false)
+                    n.distance.ifEmpty { n.title }, n.instruction.ifEmpty { n.text }, null, round = false, tint = n.color)
             }
             Item.Torch -> v.showTorchCard(torchLevel, torchMax,
                 (if (torchMax > 1) "الكشاف  ·  ${(torchLevel * 100) / torchMax}%" else "الكشاف شغّال") +

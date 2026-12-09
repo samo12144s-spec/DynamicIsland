@@ -189,7 +189,9 @@ class NotifListener : NotificationListenerService() {
         } catch (e: Exception) {
             null
         }
-        IslandBus.post(IslandEvent.Notif(title, text, icon, n.contentIntent, sbn.packageName, app, appIcon))
+        IslandBus.post(
+            IslandEvent.Notif(title, text, icon, n.contentIntent, sbn.packageName, app, appIcon, Accent.of(n, appIcon))
+        )
     }
 
     /** Ringing or in-progress call, read from the dialer's call notification. */
@@ -258,6 +260,7 @@ class NotifListener : NotificationListenerService() {
             IslandEvent.Nav(
                 sbn.key, appName(sbn.packageName), title, text, icon, sbn.packageName, n.contentIntent,
                 distance = distance, eta = eta, instruction = instruction,
+                color = Accent.of(n, try { packageManager.getApplicationIcon(sbn.packageName) } catch (e: Exception) { null }),
             )
         )
     }
