@@ -8,6 +8,8 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -297,6 +299,25 @@ class MainActivity : Activity() {
             isSingleLine = true
         }
         content.addView(search, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20f).toInt() })
+        // Turn everything on / off in one go, then pick the few that differ.
+        val bulk = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun bulkButton(label: String, color: Int) = TextView(this).apply {
+            text = label
+            textSize = 14f
+            gravity = Gravity.CENTER
+            paint.isFakeBoldText = true
+            setTextColor(color)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14f)
+                setColor(Color.argb(36, Color.red(color), Color.green(color), Color.blue(color)))
+            }
+            alpha = 0.4f   // until the list has loaded
+        }
+        val allOn = bulkButton("تفعيل الكل", BLUE)
+        val allOff = bulkButton("إلغاء الكل", RED)
+        bulk.addView(allOn, LinearLayout.LayoutParams(0, dp(44f).toInt(), 1f))
+        bulk.addView(allOff, LinearLayout.LayoutParams(0, dp(44f).toInt(), 1f).apply { marginStart = dp(10f).toInt() })
+        content.addView(bulk, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12f).toInt() })
         val count = section("")
         val list = card {}
         list.addView(TextView(this).apply {
@@ -341,6 +362,15 @@ class MainActivity : Activity() {
                     }
                 }
                 show("")
+                allOn.alpha = 1f; allOff.alpha = 1f
+                allOn.setOnClickListener {
+                    prefs.edit().putStringSet(Prefs.BLOCKED, emptySet()).apply()
+                    show(search.text?.toString()?.trim().orEmpty())
+                }
+                allOff.setOnClickListener {
+                    prefs.edit().putStringSet(Prefs.BLOCKED, apps.map { it.first }.toSet()).apply()
+                    show(search.text?.toString()?.trim().orEmpty())
+                }
                 search.addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                     override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -397,6 +427,7 @@ class MainActivity : Activity() {
 
     private fun row(card: LinearLayout): Row {
         val v = layoutInflater.inflate(R.layout.row_link, card, false)
+        styleSwitch(v.findViewById(R.id.sw))
         addToCard(card, v)
         return Row(v, v.findViewById(R.id.tile), v.findViewById(R.id.title), v.findViewById(R.id.sub),
             v.findViewById(R.id.chip), v.findViewById(R.id.value), v.findViewById(R.id.sw), v.findViewById(R.id.chev))
@@ -457,14 +488,38 @@ class MainActivity : Activity() {
                 cornerRadius = dp(22f)
                 setColor(if (on) BLUE else attr(R.attr.cardBg))
             }
-            // White switch on the blue card, the normal one on the plain card.
-            sw.thumbTintList = if (on) ColorStateList.valueOf(Color.WHITE) else null
-            sw.trackTintList = if (on) ColorStateList.valueOf(Color.argb(110, 255, 255, 255)) else null
+            // On the blue card the switch turns white with a blue knob, so it still stands out.
+            styleSwitch(sw, onBlue = on)
         }
         sw.isChecked = prefs.getBoolean(key, true)
         paint(sw.isChecked)
         sw.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean(key, on).apply(); paint(on) }
         box.setOnClickListener { sw.toggle() }
+    }
+
+    /**
+     * Our own switch look, the same in day and night: blue track when on, grey when off, white knob.
+     * (The phone's default dark-mode switch is grey both ways.)
+     */
+    private fun styleSwitch(sw: Switch, onBlue: Boolean = false) {
+        val off = if (isNight()) Color.parseColor("#FF48484A") else Color.parseColor("#FFD1D1D6")
+        fun pill(c: Int) = GradientDrawable().apply {
+            setColor(c); cornerRadius = dp(15f); setSize(dp(52f).toInt(), dp(30f).toInt())
+        }
+        sw.trackDrawable = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_checked), pill(if (onBlue) Color.WHITE else BLUE))
+            addState(intArrayOf(), pill(off))
+        }
+        val knob = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (onBlue) BLUE else Color.WHITE)
+            setSize(dp(24f).toInt(), dp(24f).toInt())
+        }
+        sw.thumbDrawable = InsetDrawable(knob, dp(3f).toInt())
+        sw.thumbTintList = null
+        sw.trackTintList = null
+        sw.switchMinWidth = dp(52f).toInt()
+        sw.showText = false
     }
 
     private fun seek(card: LinearLayout, title: String, key: String, def: Int, min: Int, max: Int,
@@ -632,14 +687,12 @@ class MainActivity : Activity() {
                 app = getString(R.string.app_name), appIcon = logo, color = Accent.fromIcon(logo),
             )
         )
-        moveTaskToBack(true)   // go home so the island is easy to see
     }
 
     private fun testCharge() {
         if (!checkRunning()) return
         val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
         IslandBus.post(IslandEvent.Charging(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY), true))
-        moveTaskToBack(true)
     }
 
     private fun checkRunning(): Boolean {
