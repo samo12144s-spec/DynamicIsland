@@ -24,6 +24,8 @@ class NotifListener : NotificationListenerService() {
     private val lastShown = HashMap<String, String>()
     private var callKey: String? = null
     private var navKey: String? = null
+    /** Notifications we're showing as a live timer / progress. */
+    private val liveKeys = HashSet<String>()
 
     private val mediaCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = pushMedia()
@@ -52,6 +54,8 @@ class NotifListener : NotificationListenerService() {
             activeNotifications?.forEach {
                 val c = it.notification?.category
                 if (c == Notification.CATEGORY_CALL || c == Notification.CATEGORY_NAVIGATION) onNotificationPosted(it)
+                // Timers and downloads already running (only those: old messages aren't shown again).
+                else if (it.packageName != packageName && !Prefs.blocked(this, it.packageName)) postLive(it, it.notification)
             }
         } catch (e: Exception) {
         }
@@ -145,9 +149,16 @@ class NotifListener : NotificationListenerService() {
         }
         // Some apps (Instagram, WhatsApp…) end a call by turning its notification into "Call ended".
         if (sbn.key == callKey) callEnded(sbn.key)
+        // Apps switched off in settings never reach the island.
+        if (Prefs.blocked(this, sbn.packageName)) {
+            if (sbn.key in liveKeys) liveGone(sbn.key)
+            return
+        }
         if (n.category == Notification.CATEGORY_NAVIGATION) {
             postNav(sbn, n); return
         }
+        if (postLive(sbn, n)) return
+        if (sbn.key in liveKeys) liveGone(sbn.key)   // its timer / bar finished
         if (sbn.isOngoing) return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         if (n.category == Notification.CATEGORY_TRANSPORT) return
@@ -191,8 +202,15 @@ class NotifListener : NotificationListenerService() {
         } catch (e: Exception) {
             null
         }
+        // Quick reply: the app's own reply action (WhatsApp, Instagram, Messages…).
+        val replyAction = if (Prefs.get(this).getBoolean(Prefs.REPLY, true)) {
+            n.actions?.filter { a -> a.actionIntent != null && a.remoteInputs?.any { it.allowFreeFormInput } == true }
+                ?.maxByOrNull { if (it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY) 1 else 0 }
+        } else null
         IslandBus.post(
-            IslandEvent.Notif(title, text, icon, n.contentIntent, sbn.packageName, app, appIcon, Accent.of(n, appIcon))
+            IslandEvent.Notif(title, text, icon, n.contentIntent, sbn.packageName, app, appIcon, Accent.of(n, appIcon),
+                reply = replyAction?.actionIntent,
+                replyInput = replyAction?.remoteInputs?.firstOrNull { it.allowFreeFormInput })
         )
     }
 
@@ -279,6 +297,75 @@ class NotifListener : NotificationListenerService() {
         }
     }
 
+    /**
+     * Timers, stopwatches and recordings (a running clock) and downloads / deliveries (a progress bar).
+     * Returns false when the notification is neither, so it's handled as a plain one.
+     */
+    private fun postLive(sbn: StatusBarNotification, n: Notification): Boolean {
+        val ex = n.extras ?: return false
+        if (n.category == Notification.CATEGORY_TRANSPORT || ex.containsKey(Notification.EXTRA_MEDIA_SESSION)) return false
+        val p = Prefs.get(this)
+        val timers = p.getBoolean(Prefs.TIMER, true)
+        var clock = sbn.isOngoing && ex.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER) && n.`when` > 0 && timers
+        var clockAt = n.`when`
+        var countDown = ex.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN)
+        // Clock apps often draw their own layout with a running clock in it (Google Clock, Samsung Clock):
+        // build that layout here and read the clock straight out of it.
+        if (!clock && timers && ex.getBoolean("android.contains.customView")) {
+            customClock(n)?.let { (at, down) -> clock = true; clockAt = at; countDown = down }
+        }
+        val max = ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+        val cur = ex.getInt(Notification.EXTRA_PROGRESS, 0)
+        val busy = ex.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)
+        val bar = ((max > 0 && cur < max) || (busy && sbn.isOngoing)) && p.getBoolean(Prefs.PROGRESS, true)
+        if (!clock && !bar) return false
+        val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()?.ifEmpty { null }
+            ?: if (clock) (if (countDown) "مؤقت" else "ساعة إيقاف") else ""
+        val text = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        val appIcon = try { packageManager.getApplicationIcon(sbn.packageName) } catch (e: Exception) { null }
+        liveKeys.add(sbn.key)
+        IslandBus.post(
+            IslandEvent.Live(
+                key = sbn.key, app = appName(sbn.packageName), title = title, text = text, icon = appIcon,
+                pkg = sbn.packageName, open = n.contentIntent,
+                clock = if (clock) clockAt else 0,
+                countDown = clock && countDown,
+                progress = when {
+                    !bar -> -1f
+                    max > 0 -> cur.toFloat() / max
+                    else -> -2f
+                },
+                color = Accent.of(n, appIcon),
+            )
+        )
+        return true
+    }
+
+    /** A running clock inside the app's own notification layout: (wall-clock time it counts from/to, counts down). */
+    @Suppress("DEPRECATION")
+    private fun customClock(n: Notification): Pair<Long, Boolean>? {
+        val rv = n.contentView ?: n.bigContentView ?: return null
+        return try {
+            val v = rv.apply(applicationContext, android.widget.FrameLayout(this))
+            val c = findChronometer(v) ?: return null
+            val at = System.currentTimeMillis() + (c.base - android.os.SystemClock.elapsedRealtime())
+            at to c.isCountDown
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun findChronometer(v: android.view.View): android.widget.Chronometer? {
+        if (v is android.widget.Chronometer && v.visibility == android.view.View.VISIBLE) return v
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) findChronometer(v.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    private fun liveGone(key: String) {
+        liveKeys.remove(key)
+        IslandBus.post(IslandEvent.LiveGone(key))
+    }
+
     private fun appName(pkg: String): String = try {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
     } catch (e: Exception) {
@@ -291,6 +378,7 @@ class NotifListener : NotificationListenerService() {
             IslandBus.post(IslandEvent.NavGone(sbn.key))
         }
         if (sbn.key == callKey) callEnded(sbn.key)
+        if (sbn.key in liveKeys) liveGone(sbn.key)
         lastShown.remove(sbn.key)
     }
 

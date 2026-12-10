@@ -18,6 +18,10 @@ import android.graphics.PixelFormat
 import android.hardware.camera2.CameraManager
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
 import android.media.session.PlaybackState
 import android.os.BatteryManager
 import android.os.Build
@@ -54,6 +58,8 @@ class IslandService : AccessibilityService() {
         class Navi(val n: IslandEvent.Nav) : Item("nav")
         object Torch : Item("torch")
         class Music(val m: IslandEvent.Media) : Item("media")
+        class Live(val l: IslandEvent.Live) : Item("l:${l.key}")
+        class Alert(val a: IslandEvent.Alert) : Item("alert")
     }
 
     private var media: IslandEvent.Media? = null
@@ -61,6 +67,10 @@ class IslandService : AccessibilityService() {
     private var charge: IslandEvent.Charging? = null       // shown for a few seconds after plugging in
     private var call: IslandEvent.Call? = null
     private var nav: IslandEvent.Nav? = null
+    /** Timers, stopwatches, downloads… by notification key, oldest first. */
+    private val lives = LinkedHashMap<String, IslandEvent.Live>()
+    /** A short heads-up (ringer, earbuds, battery) shown for a few seconds. */
+    private var alert: IslandEvent.Alert? = null
     private var focusKey: String? = null
     private var open = false                 // expanded into cards
     private var receiverOn = false
@@ -120,12 +130,25 @@ class IslandService : AccessibilityService() {
         if (focusKey?.startsWith("n:") == true) { focusKey = null; open = false }
         render()
     }
+    private val clearAlert = Runnable {
+        alert = null
+        if (focusKey == "alert") focusKey = null
+        render()
+    }
+    /** Redraws running clocks (timers, stopwatches) every second. */
+    private val liveTick = object : Runnable {
+        override fun run() {
+            if (lives.values.none { it.clock > 0 }) return
+            render(); h.postDelayed(this, 1000)
+        }
+    }
     private val clearCharge = Runnable {
         charge = null
         if (focusKey == "charge") focusKey = null
         render()
     }
     private val closeCards = Runnable {
+        endReply()
         open = false
         if (notifs.isNotEmpty()) restartNotifTimer()
         render()
@@ -140,6 +163,101 @@ class IslandService : AccessibilityService() {
             val plugged = i.action == Intent.ACTION_POWER_CONNECTED
             onEvent(IslandEvent.Charging(batteryLevel(), plugged))
         }
+    }
+
+    /** Ringer switched to sound / vibrate / silent. */
+    private val ringerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (isInitialStickyBroadcast || prefs?.getBoolean(Prefs.RINGER, true) != true) return
+            when (i.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)) {
+                AudioManager.RINGER_MODE_NORMAL -> onEvent(IslandEvent.Alert(R.drawable.ic_bell, Color.WHITE, "الرنين"))
+                AudioManager.RINGER_MODE_VIBRATE -> onEvent(IslandEvent.Alert(R.drawable.ic_vibrate, ORANGE, "هزاز"))
+                AudioManager.RINGER_MODE_SILENT -> onEvent(IslandEvent.Alert(R.drawable.ic_bell_off, RED, "صامت"))
+            }
+        }
+    }
+
+    /** Low battery and "charged to X%". */
+    private var lastLevel = -1
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+            val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / scale
+            if (level < 0) return
+            val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            val last = lastLevel
+            lastLevel = level
+            val p = prefs ?: return
+            if (last < 0 || isInitialStickyBroadcast) return
+            val low = p.getInt(Prefs.BATT_LOW_AT, Prefs.DEF_LOW_AT)
+            val full = p.getInt(Prefs.BATT_FULL_AT, Prefs.DEF_FULL_AT)
+            if (!plugged && p.getBoolean(Prefs.BATT_LOW, true) && level <= low && last > low)
+                onEvent(IslandEvent.Alert(R.drawable.ic_battery, RED, "البطارية ضعيفة", "$level%"))
+            if (plugged && p.getBoolean(Prefs.BATT_FULL, true) && level >= full && last < full)
+                onEvent(IslandEvent.Alert(R.drawable.ic_battery, GREEN,
+                    if (full >= 100) "اكتمل الشحن" else "وصل الشحن", "$level%"))
+        }
+    }
+
+    /** Bluetooth earbuds / headphones connecting, with their battery when they report it. */
+    private var budsName: String? = null
+    private val budsReceiver = object : BroadcastReceiver() {
+        @Suppress("DEPRECATION", "MissingPermission")
+        override fun onReceive(c: Context, i: Intent) {
+            if (prefs?.getBoolean(Prefs.BUDS, true) != true) return
+            val dev = i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
+            try {
+                if (dev.bluetoothClass?.majorDeviceClass != BluetoothClass.Device.Major.AUDIO_VIDEO) return
+                val name = dev.name ?: "السماعات"
+                when (i.action) {
+                    BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                        budsName = name
+                        val bat = budsBattery(dev)
+                        onEvent(IslandEvent.Alert(R.drawable.ic_headphones, Color.WHITE, name, if (bat >= 0) "$bat%" else "متصلة"))
+                    }
+                    BluetoothDevice.ACTION_ACL_DISCONNECTED ->
+                        onEvent(IslandEvent.Alert(R.drawable.ic_headphones, GREY, name, "انفصلت"))
+                    BATTERY_CHANGED -> {
+                        // The level often arrives a moment after connecting: update the heads-up if it's still up.
+                        val bat = i.getIntExtra(EXTRA_BATTERY, -1)
+                        if (bat >= 0 && alert?.title == name && budsName == name)
+                            onEvent(IslandEvent.Alert(R.drawable.ic_headphones, Color.WHITE, name, "$bat%"))
+                    }
+                }
+            } catch (e: SecurityException) {
+            }
+        }
+    }
+
+    private fun budsBattery(d: BluetoothDevice): Int = try {
+        d.javaClass.getMethod("getBatteryLevel").invoke(d) as Int
+    } catch (e: Exception) {
+        -1
+    }
+
+    // Camera / microphone in use by some app: a small dot beside the island.
+    private val camsBusy = HashSet<String>()
+    private var micOn = false
+    private val camAvailability = object : CameraManager.AvailabilityCallback() {
+        override fun onCameraAvailable(cameraId: String) { camsBusy.remove(cameraId); updatePrivacy() }
+        override fun onCameraUnavailable(cameraId: String) { camsBusy.add(cameraId); updatePrivacy() }
+    }
+    private val micCallback = object : AudioManager.AudioRecordingCallback() {
+        override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>?) {
+            micOn = !configs.isNullOrEmpty()
+            updatePrivacy()
+        }
+    }
+
+    private fun updatePrivacy() {
+        val v = island ?: return
+        val on = prefs?.getBoolean(Prefs.PRIVACY, true) == true
+        v.setPrivacy(when {
+            !on -> null
+            camsBusy.isNotEmpty() && !torchOn -> GREEN
+            micOn && call == null -> ORANGE   // a call uses the mic anyway
+            else -> null
+        })
     }
 
     // ---------------- lifecycle ----------------
@@ -170,6 +288,8 @@ class IslandService : AccessibilityService() {
         v.swipeUpAction = { if (open) moveFocus(1, anim = 0) else swipeUp() }
         v.swipeDownAction = { if (open) moveFocus(-1, anim = 2) else onTap() }
         v.swipeSideAction = { dir -> onSwipeSide(dir) }
+        v.replyAction = { startReply() }
+        v.sendAction = { t -> sendReply(t) }
         v.answerAction = { answerCall() }
         v.declineAction = { declineCall() }
         v.callButtonAction = { i ->
@@ -208,7 +328,9 @@ class IslandService : AccessibilityService() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                // Touches outside the island always reach the app below, also while typing a reply.
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -232,9 +354,24 @@ class IslandService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(powerReceiver, f, Context.RECEIVER_EXPORTED)
         else registerReceiver(powerReceiver, f)
         receiverOn = true
+        register(ringerReceiver, IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION))
+        register(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        register(budsReceiver, IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BATTERY_CHANGED)
+        })
 
         try {
-            (getSystemService(CAMERA_SERVICE) as CameraManager).registerTorchCallback(torchCallback, h)
+            val cm = getSystemService(CAMERA_SERVICE) as CameraManager
+            cm.registerTorchCallback(torchCallback, h)
+            cm.registerAvailabilityCallback(camAvailability, h)
+        } catch (e: Exception) {
+        }
+        try {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            am.registerAudioRecordingCallback(micCallback, h)
+            micOn = am.activeRecordingConfigurations.isNotEmpty()
         } catch (e: Exception) {
         }
 
@@ -246,8 +383,14 @@ class IslandService : AccessibilityService() {
     override fun onDestroy() {
         IslandBus.listener = null
         try {
-            (getSystemService(CAMERA_SERVICE) as CameraManager).unregisterTorchCallback(torchCallback)
+            val cm = getSystemService(CAMERA_SERVICE) as CameraManager
+            cm.unregisterTorchCallback(torchCallback)
+            cm.unregisterAvailabilityCallback(camAvailability)
+            (getSystemService(AUDIO_SERVICE) as AudioManager).unregisterAudioRecordingCallback(micCallback)
         } catch (e: Exception) {
+        }
+        listOf(ringerReceiver, batteryReceiver, budsReceiver).forEach {
+            try { unregisterReceiver(it) } catch (e: Exception) { }
         }
         h.removeCallbacksAndMessages(null)
         prefs?.unregisterOnSharedPreferenceChangeListener(prefListener)
@@ -258,6 +401,13 @@ class IslandService : AccessibilityService() {
         island?.let { v -> try { wm?.removeViewImmediate(v) } catch (e: Exception) { } }
         island = null
         super.onDestroy()
+    }
+
+    private fun register(r: BroadcastReceiver, f: IntentFilter) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, Context.RECEIVER_EXPORTED) else registerReceiver(r, f)
+        } catch (e: Exception) {
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -314,14 +464,16 @@ class IslandService : AccessibilityService() {
                 render()
             }
             is IslandEvent.Media -> {
-                media = if (p.getBoolean(Prefs.MEDIA, true)) e else null
+                media = if (p.getBoolean(Prefs.MEDIA, true) && !Prefs.blocked(this, e.pkg)) e else null
                 render()
             }
             IslandEvent.MediaGone -> {
                 media = null
                 render()
             }
-            is IslandEvent.Call -> if (e.ringing || e.key != endedCall) {
+            is IslandEvent.Call -> if (!p.getBoolean(Prefs.CALLS, true)) {
+                call = null
+            } else if (e.ringing || e.key != endedCall) {
                 if (e.ringing) endedCall = null
                 val wasRinging = call?.ringing == true
                 call = e
@@ -329,9 +481,11 @@ class IslandService : AccessibilityService() {
                 h.removeCallbacks(callTick)
                 callQuiet = 0
                 if (!e.ringing) h.post(callTick) else render()
+                updatePrivacy()
             }
             is IslandEvent.CallGone -> if (call?.key == e.key) {
                 call = null
+                updatePrivacy()
                 h.removeCallbacks(callTick)
                 render()
             }
@@ -342,6 +496,7 @@ class IslandService : AccessibilityService() {
                     if (e.demoMax > 0) { torchMax = e.demoMax; torchLevel = (e.demoMax + 1) / 2 } else readTorch()
                 }
                 render()
+                updatePrivacy()
             }
             is IslandEvent.Nav -> {
                 if (nav == null) focusKey = "nav"   // navigation just started
@@ -352,21 +507,42 @@ class IslandService : AccessibilityService() {
                 nav = null
                 render()
             }
+            is IslandEvent.Live -> {
+                if (!lives.containsKey(e.key)) focusKey = Item.Live(e).key   // just started
+                lives[e.key] = e
+                h.removeCallbacks(liveTick)
+                if (e.clock > 0) h.post(liveTick) else render()
+                if (e.clock <= 0 && lives.values.any { it.clock > 0 }) h.post(liveTick)
+            }
+            is IslandEvent.LiveGone -> if (lives.remove(e.key) != null) render()
+            is IslandEvent.Alert -> {
+                alert = e
+                focusKey = "alert"
+                open = false
+                h.removeCallbacks(clearAlert)
+                h.postDelayed(clearAlert, 3000)
+                render()
+            }
         }
     }
 
     /** Lasting things (not passing notifications), whether or not they're swiped away. */
     private fun hasLasting() =
-        shownCall()?.ringing == false || visibleNav() != null || torchOn || visibleMedia() != null
+        shownCall()?.ringing == false || visibleNav() != null || torchOn || visibleMedia() != null || visibleLives().isNotEmpty()
+
+    /** Running timers / downloads, unless their own app is open. */
+    private fun visibleLives() = lives.values.filter { it.pkg != foreground }
 
     /** What's on the island now, in order: notifications, charging, call, maps, flashlight, music. */
     private fun items(): List<Item> {
         val list = ArrayList<Item>()
         notifs.forEach { list.add(Item.Note(it)) }
+        alert?.let { list.add(Item.Alert(it)) }
         charge?.let { list.add(Item.Charge(it)) }
         if (!hidden) {
             shownCall()?.takeIf { !it.ringing }?.let { list.add(Item.InCall(it)) }
             visibleNav()?.let { list.add(Item.Navi(it)) }
+            visibleLives().forEach { list.add(Item.Live(it)) }
             if (torchOn) list.add(Item.Torch)
             visibleMedia()?.let { list.add(Item.Music(it)) }
         }
@@ -403,9 +579,11 @@ class IslandService : AccessibilityService() {
             return
         }
         // Tapping an open card: messages and maps open their app, the rest just close.
+        if (island?.replying == true) return   // typing: taps on the card don't close it
         when (val f = list[focusIndex(list)]) {
             is Item.Note -> openNote(f.n)
             is Item.Navi -> openNav(f.n)
+            is Item.Live -> openLive(f.l)
             else -> { h.removeCallbacks(closeCards); closeCards.run() }
         }
     }
@@ -473,6 +651,7 @@ class IslandService : AccessibilityService() {
             is Item.Navi -> openNav(f.n)
             is Item.InCall -> openCall(f.c)
             is Item.Music -> try { launch(f.m.pkg) } catch (e: Exception) { }
+            is Item.Live -> openLive(f.l)
             else -> {}
         }
     }
@@ -487,6 +666,66 @@ class IslandService : AccessibilityService() {
         focusKey = null
         open = false
         render()
+    }
+
+    private fun openLive(l: IslandEvent.Live) {
+        open = false
+        try {
+            val pi = l.open
+            if (pi != null) sendPending(pi) else launch(l.pkg)
+        } catch (e: Exception) {
+        }
+        render()
+    }
+
+    // ---------------- quick reply ----------------
+
+    /** The message card in front, if it can be answered. */
+    private fun replyNote(): IslandEvent.Notif? {
+        val list = items()
+        return (list.getOrNull(focusIndex(list)) as? Item.Note)?.n?.takeIf { it.reply != null && it.replyInput != null }
+    }
+
+    /** Lets the island take the keyboard while typing (it normally never takes focus). */
+    private fun setFocusable(on: Boolean) {
+        val params = lp ?: return
+        val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val f = if (on) params.flags and flag.inv() else params.flags or flag
+        if (f == params.flags) return
+        params.flags = f
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+        try { island?.let { wm?.updateViewLayout(it, params) } } catch (e: Exception) { }
+    }
+
+    private fun startReply() {
+        if (replyNote() == null) return
+        h.removeCallbacks(closeCards)
+        h.postDelayed(closeCards, 120_000)   // plenty of time to type
+        setFocusable(true)
+        island?.startReply()
+    }
+
+    private fun endReply() {
+        island?.stopReply()
+        setFocusable(false)
+    }
+
+    private fun sendReply(text: String) {
+        val n = replyNote() ?: return
+        try {
+            val ri = n.replyInput!!
+            val intent = Intent()
+            val b = android.os.Bundle().apply { putCharSequence(ri.resultKey, text) }
+            android.app.RemoteInput.addResultsToIntent(arrayOf(ri), intent, b)
+            n.reply!!.send(this, 0, intent)
+            endReply()
+            notifs.remove(n)
+            open = false
+            onEvent(IslandEvent.Alert(R.drawable.ic_check, GREEN, "تم إرسال الرد", n.title))
+        } catch (e: Exception) {
+            endReply()
+            openNote(n)   // couldn't send from here: open the chat instead
+        }
     }
 
     private fun sendPending(pi: PendingIntent) {
@@ -519,6 +758,8 @@ class IslandService : AccessibilityService() {
         params.x = (p.getInt(Prefs.X, Prefs.DEF_X) * d).toInt()
         v.idleW = (p.getInt(Prefs.IW, Prefs.DEF_IW) * d).toInt()
         v.idleH = (p.getInt(Prefs.IH, Prefs.DEF_IH) * d).toInt()
+        v.islandColor = p.getInt(Prefs.COLOR, Color.BLACK)
+        updatePrivacy()
         v.offsetY = params.y
         try { wm?.updateViewLayout(v, params) } catch (e: Exception) { }
     }
@@ -530,6 +771,7 @@ class IslandService : AccessibilityService() {
             v.hideAll(); return
         }
         if (hidden && !hasLasting()) hidden = false
+        if (!open && v.replying) endReply()
         val ringing = shownCall()?.takeIf { it.ringing }
         if (ringing != null) {
             v.setStacked(0); v.setBubble(null); v.setTouchPad(false)
@@ -569,6 +811,8 @@ class IslandService : AccessibilityService() {
         is Item.InCall -> IslandView.Bubble(getDrawable(R.drawable.ic_call), round = false, tint = GREEN)
         is Item.Navi -> IslandView.Bubble(i.n.icon ?: getDrawable(R.drawable.ic_nav_arrow), round = false, tint = null)
         Item.Torch -> IslandView.Bubble(getDrawable(R.drawable.ic_flashlight), round = false, tint = Color.WHITE)
+        is Item.Live -> IslandView.Bubble(i.l.icon ?: getDrawable(R.drawable.ic_timer), round = false, tint = null)
+        is Item.Alert -> IslandView.Bubble(getDrawable(i.a.icon), round = false, tint = i.a.tint)
         is Item.Music -> IslandView.Bubble(artOf(i.m), round = true, tint = null)
     }
 
@@ -605,6 +849,25 @@ class IslandService : AccessibilityService() {
             Item.Torch ->
                 v.showSplit(getDrawable(R.drawable.ic_flashlight), shape = IconShape.PLAIN, iconTint = Color.WHITE,
                     right = "الكشاف", rightColor = Color.WHITE, bars = null, barColor = Color.WHITE, sideDp = 64f)
+            is Item.Live -> {
+                val l = f.l
+                if (l.clock > 0) {
+                    v.showSplit(l.icon ?: getDrawable(R.drawable.ic_timer), shape = IconShape.PLAIN, iconTint = null,
+                        right = clockOf(l), rightColor = ORANGE, bars = null, barColor = ORANGE, sideDp = 64f)
+                } else {
+                    // Progress: the percentage, and a ring around the island as far round as it's done.
+                    val pct = if (l.progress >= 0f) "${(l.progress * 100).toInt()}%" else null
+                    v.showSplit(l.icon ?: getDrawable(R.drawable.ic_download), shape = IconShape.PLAIN, iconTint = null,
+                        right = pct ?: l.title, rightColor = BLUE, bars = null, barColor = BLUE, sideDp = 52f, capDp = 96f,
+                        fill = l.progress.takeIf { it >= 0f })
+                }
+            }
+            is Item.Alert -> {
+                val a = f.a
+                v.showSplit(getDrawable(a.icon), shape = IconShape.PLAIN, iconTint = a.tint,
+                    left = a.title.takeIf { a.value.isNotEmpty() }, right = a.value.ifEmpty { a.title },
+                    rightColor = a.tint, bars = null, barColor = a.tint, sideDp = 56f, capDp = 112f)
+            }
             is Item.Music ->
                 v.showSplit(artOf(f.m), shape = IconShape.DISC, iconTint = null, right = null, rightColor = Color.WHITE,
                     bars = f.m.playing, barColor = f.m.color, sideDp = 44f)
@@ -613,7 +876,18 @@ class IslandService : AccessibilityService() {
 
     private fun showCard(v: IslandView, f: Item, counter: String?) {
         when (f) {
-            is Item.Note -> v.showNotifCard(f.n.icon ?: f.n.appIcon, f.n.app, f.n.title, f.n.text, counter, tint = f.n.color)
+            is Item.Note -> v.showNotifCard(f.n.icon ?: f.n.appIcon, f.n.app, f.n.title, f.n.text, counter, tint = f.n.color,
+                canReply = f.n.reply != null && f.n.replyInput != null)
+            is Item.Live -> {
+                val l = f.l
+                if (l.clock > 0) v.showNotifCard(l.icon, listOf(l.app, l.title).filter { it.isNotEmpty() }.joinToString("  ·  "),
+                    clockOf(l), l.text, counter, round = false, tint = ORANGE)
+                else v.showNotifCard(l.icon, l.app, l.title.ifEmpty { l.app }, listOfNotNull(
+                    l.progress.takeIf { it >= 0f }?.let { "${(it * 100).toInt()}%" }, l.text.ifEmpty { null }).joinToString("  ·  "),
+                    counter, round = false, tint = l.color, bar = l.progress.takeIf { it >= 0f })
+            }
+            is Item.Alert -> v.showNotifCard(getDrawable(f.a.icon)?.mutate()?.apply { setTint(f.a.tint) }, "",
+                f.a.title, f.a.value, counter, round = false, tint = f.a.tint)
             is Item.Charge -> v.showNotifCard(getDrawable(R.drawable.ic_bolt)?.mutate()?.apply { setTint(GREEN) },
                 "الشحن", "${f.c.level}%", if (f.c.plugged) "يتم الشحن" else "تم فصل الشاحن", counter, round = false,
                 tint = if (f.c.plugged) GREEN else GREY)
@@ -712,6 +986,14 @@ class IslandService : AccessibilityService() {
         }
     }
 
+    /** Time on a running clock: left on a timer, gone by on a stopwatch / recording. */
+    private fun clockOf(l: IslandEvent.Live): String {
+        val ms = if (l.countDown) l.clock - System.currentTimeMillis() else System.currentTimeMillis() - l.clock
+        val secs = (ms / 1000).coerceAtLeast(0)
+        return if (secs >= 3600) "%d:%02d:%02d".format(secs / 3600, secs / 60 % 60, secs % 60)
+        else "%d:%02d".format(secs / 60, secs % 60)
+    }
+
     private fun callTime(c: IslandEvent.Call): String {
         val secs = ((System.currentTimeMillis() - c.since) / 1000).coerceAtLeast(0)
         return "%d:%02d".format(secs / 60, secs % 60)
@@ -766,8 +1048,10 @@ class IslandService : AccessibilityService() {
     }
 
     /** Long messages stay a little longer, so the sliding text has time to go by. */
-    private fun notifMs(n: IslandEvent.Notif): Long =
-        (NOTIF_MS + 60L * (n.title.length + n.text.length)).coerceAtMost(10_000L)
+    private fun notifMs(n: IslandEvent.Notif): Long {
+        val base = (prefs?.getInt(Prefs.NOTIF_SECS, Prefs.DEF_NOTIF_SECS) ?: Prefs.DEF_NOTIF_SECS) * 1000L
+        return (base + 40L * (n.title.length + n.text.length)).coerceAtMost(base + 5000L)
+    }
 
     private fun artOf(m: IslandEvent.Media): Drawable? =
         m.art?.let { BitmapDrawable(resources, it) }
@@ -780,5 +1064,9 @@ class IslandService : AccessibilityService() {
         private const val MAX_NOTIFS = 8
         private val YELLOW = Color.parseColor("#FFD60A")
         private val GREY = Color.parseColor("#B3FFFFFF")
+        private val ORANGE = Color.parseColor("#FF9F0A")
+        private val BLUE = Color.parseColor("#0A84FF")
+        private const val BATTERY_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+        private const val EXTRA_BATTERY = "android.bluetooth.device.extra.BATTERY_LEVEL"
     }
 }

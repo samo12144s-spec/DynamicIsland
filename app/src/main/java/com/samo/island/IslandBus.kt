@@ -22,7 +22,32 @@ sealed class IslandEvent {
         val appIcon: Drawable? = null,
         /** The app's colour, for the glow behind the open card. */
         val color: Int = android.graphics.Color.WHITE,
+        /** Quick reply: the app's reply action, if it has one. */
+        val reply: PendingIntent? = null,
+        val replyInput: android.app.RemoteInput? = null,
     ) : IslandEvent()
+
+    /** Something running with a clock or a progress bar: timer, stopwatch, recording, download, delivery… */
+    data class Live(
+        val key: String,
+        val app: String,
+        val title: String,
+        val text: String,
+        val icon: Drawable?,
+        val pkg: String,
+        val open: PendingIntent?,
+        /** Clock: wall-clock time it counts from (stopwatch) or to (timer); 0 = no clock. */
+        val clock: Long = 0,
+        val countDown: Boolean = false,
+        /** Progress 0..1, -1 = no bar, -2 = busy without a known amount. */
+        val progress: Float = -1f,
+        val color: Int = android.graphics.Color.WHITE,
+    ) : IslandEvent()
+
+    data class LiveGone(val key: String) : IslandEvent()
+
+    /** A short heads-up drawn by the service itself: ringer mode, earbuds, battery. */
+    data class Alert(val icon: Int, val tint: Int, val title: String, val value: String = "") : IslandEvent()
 
     data class Charging(val level: Int, val plugged: Boolean) : IslandEvent()
 
@@ -128,6 +153,25 @@ object Prefs {
     const val TORCH = "torch"
     const val NAV = "nav"
     const val THEME = "theme"  // 0 = follow the phone, 1 = day, 2 = night
+    const val COLOR = "color"  // island colour (ARGB)
+    const val CALLS = "calls"
+    const val REPLY = "reply"
+    const val NOTIF_SECS = "notif_secs"
+    const val TIMER = "timer"
+    const val PROGRESS = "progress"
+    const val PRIVACY = "privacy"
+    const val BUDS = "buds"
+    const val RINGER = "ringer"
+    const val BATT_LOW = "batt_low"
+    const val BATT_LOW_AT = "batt_low_at"
+    const val BATT_FULL = "batt_full"
+    const val BATT_FULL_AT = "batt_full_at"
+    /** Apps whose things never show on the island. */
+    const val BLOCKED = "blocked"
+
+    const val DEF_NOTIF_SECS = 5
+    const val DEF_LOW_AT = 15
+    const val DEF_FULL_AT = 100
 
     const val DEF_Y = 6
     const val DEF_X = 0
@@ -136,4 +180,14 @@ object Prefs {
 
     fun get(c: Context): SharedPreferences =
         c.getSharedPreferences("island", Context.MODE_PRIVATE)
+
+    fun blocked(c: Context, pkg: String): Boolean =
+        get(c).getStringSet(BLOCKED, emptySet())?.contains(pkg) == true
+
+    /** Island colours to pick from: deep tones so white text stays readable. */
+    val COLORS = intArrayOf(
+        0xFF000000.toInt(), 0xFF1C1C1E.toInt(), 0xFF0E1A2E.toInt(), 0xFF1B1433.toInt(),
+        0xFF2A0F1A.toInt(), 0xFF0F2620.toInt(), 0xFF2B1D10.toInt(), 0xFF102A33.toInt(),
+    )
+    val COLOR_NAMES = arrayOf("أسود", "رمادي فحمي", "كحلي", "بنفسجي", "عنّابي", "زيتي", "بنّي", "فيروزي")
 }

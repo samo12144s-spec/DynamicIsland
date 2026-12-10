@@ -22,6 +22,9 @@ import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -75,6 +78,17 @@ class IslandView(context: Context) : FrameLayout(context) {
     var torchLevelAction: (Int) -> Unit = {}
     /** In-call card button pressed: index into the list given to showInCallCard. */
     var callButtonAction: (Int) -> Unit = {}
+    /** "Reply" tapped on a message card: the service makes the window take the keyboard, then calls startReply(). */
+    var replyAction: () -> Unit = {}
+    var sendAction: (String) -> Unit = {}
+
+    /** The island's own colour (black by default); cards glow from it. */
+    var islandColor: Int = Color.BLACK
+        set(c) {
+            field = c
+            bg.setColor(c)
+            (bubble.background as? GradientDrawable)?.setColor(c)
+        }
 
     private val bg = GradientDrawable().apply {
         setColor(Color.BLACK)
@@ -106,7 +120,7 @@ class IslandView(context: Context) : FrameLayout(context) {
     }
     private val sBars = WaveBars(context)
     private val sGap = View(context)
-    private val liquid = LiquidFill(context).apply { visibility = View.GONE }
+    private val liquid = ChargeRing(context).apply { visibility = View.GONE }
 
     private val split = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -146,14 +160,14 @@ class IslandView(context: Context) : FrameLayout(context) {
     private val progress = MediaProgress(context)
     private val tElapsed = text(11f, Color.parseColor("#80FFFFFF"), false)
     private val tLeft = text(11f, Color.parseColor("#80FFFFFF"), false)
+    private val times = FrameLayout(context).apply {
+        addView(tElapsed, LayoutParams(WRAP, WRAP, Gravity.START))
+        addView(tLeft, LayoutParams(WRAP, WRAP, Gravity.END))
+    }
     private val progressBox = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         layoutDirection = View.LAYOUT_DIRECTION_LTR
         addView(progress, LinearLayout.LayoutParams(MATCH, px(4f)))
-        val times = FrameLayout(context).apply {
-            addView(tElapsed, LayoutParams(WRAP, WRAP, Gravity.START))
-            addView(tLeft, LayoutParams(WRAP, WRAP, Gravity.END))
-        }
         addView(times, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(6f) })
     }
 
@@ -228,6 +242,53 @@ class IslandView(context: Context) : FrameLayout(context) {
         visibility = View.GONE
     }
 
+    // ---------- quick reply: [Reply] chip, then a text box with a send button ----------
+    private val replyBtn = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        background = GradientDrawable().apply { setColor(Color.parseColor("#2C2C2E")); cornerRadius = px(18f).toFloat() }
+        setPadding(px(16f), 0, px(18f), 0)
+        addView(ImageView(context).apply { setImageResource(R.drawable.ic_reply) }, LinearLayout.LayoutParams(px(18f), px(18f)))
+        addView(text(14f, Color.WHITE, true).apply { text = "رد" }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = px(8f) })
+        setOnClickListener { replyAction() }
+    }
+    private val replyEdit = EditText(context).apply {
+        textSize = 15f
+        setTextColor(Color.WHITE)
+        setHintTextColor(Color.parseColor("#80FFFFFF"))
+        hint = "اكتب ردّك…"
+        background = GradientDrawable().apply { setColor(Color.parseColor("#2C2C2E")); cornerRadius = px(20f).toFloat() }
+        setPadding(px(16f), px(10f), px(16f), px(10f))
+        maxLines = 3
+        imeOptions = EditorInfo.IME_ACTION_SEND
+        inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES or EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE
+        setOnEditorActionListener { _, id, _ ->
+            if (id == EditorInfo.IME_ACTION_SEND) { send(); true } else false
+        }
+    }
+    private val btnSend = ImageButton(context).apply {
+        setImageResource(R.drawable.ic_send)
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#0A84FF")) }
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        val pad = px(11f)
+        setPadding(pad, pad, pad, pad)
+        setOnClickListener { send() }
+    }
+    private val replyBox = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+        addView(replyEdit, LinearLayout.LayoutParams(0, WRAP, 1f))
+        addView(btnSend, LinearLayout.LayoutParams(px(42f), px(42f)).apply { marginStart = px(8f) })
+    }
+    var replying = false
+        private set
+
+    private fun send() {
+        val t = replyEdit.text?.toString()?.trim().orEmpty()
+        if (t.isNotEmpty()) sendAction(t)
+    }
+
     private val cardTop = LinearLayout(context)
     private val card = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -257,7 +318,16 @@ class IslandView(context: Context) : FrameLayout(context) {
         addView(controls, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(4f) })
         addView(callChips, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(14f) })
         addView(torchPanel, LinearLayout.LayoutParams(MATCH, WRAP))
+        addView(replyBtn, LinearLayout.LayoutParams(WRAP, px(36f)).apply { topMargin = px(12f) })
+        addView(replyBox, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(12f) })
     }
+
+    // ---------- privacy dot: camera (green) or microphone (orange) in use ----------
+    private val dot = View(context).apply {
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.GREEN) }
+        visibility = View.GONE
+    }
+    private var dotColor: Int? = null
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean = true
@@ -301,6 +371,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         addView(stack, LayoutParams(idleW, idleH, Gravity.CENTER_HORIZONTAL))
         addView(pill, LayoutParams(idleW, idleH, Gravity.CENTER_HORIZONTAL))
         addView(bubble, LayoutParams(px(34f), px(34f), Gravity.TOP or Gravity.END))
+        addView(dot, LayoutParams(px(7f), px(7f), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         clipToPadding = false   // the bubble sits in the padding beside the island
         clipChildren = false
         pill.setOnTouchListener { _, e -> gestures.onTouchEvent(e) }
@@ -324,6 +395,7 @@ class IslandView(context: Context) : FrameLayout(context) {
     // ================= public states =================
 
     fun showIdle() {
+        stopReply()
         ensureVisible()
         stopMedia()
         liquid.stop()
@@ -348,7 +420,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         /** Text next to the icon, left of the camera (e.g. the sender). */
         left: CharSequence? = null,
         rightColor: Int,
-        /** Charging: fill the island with liquid up to this level (0..1); null = no fill. */
+        /** Charging: a ring around the island this far round (0..1); null = none. */
         fill: Float? = null,
         bars: Boolean?,
         barColor: Int,
@@ -358,6 +430,7 @@ class IslandView(context: Context) : FrameLayout(context) {
     ) {
         ensureVisible()
         stopMedia()
+        stopReply()
         sIcon.setImageDrawable(icon?.mutate())
         sIcon.scaleType =
             if (shape == IconShape.PLAIN) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
@@ -400,8 +473,9 @@ class IslandView(context: Context) : FrameLayout(context) {
             spin.cancel(); sIcon.rotation = 0f
         }
         sIcon.layoutParams = iconLp
-        // Empty middle over the camera; stays at least 12dp even when the idle dot is camera-sized.
-        val gap = max(idleW - 2 * pad, px(12f))
+        // Empty middle over the camera: never less than the camera hole plus a margin,
+        // so no text or picture ever sits behind it, however small the idle dot is set.
+        val gap = max(idleW - 2 * pad, px(30f))
         // Each side grows to fit its text (both sides equal, so the camera stays in the middle),
         // up to the screen width; anything still too long scrolls.
         val leftNeed = iconLp.width + max(0, iconLp.marginStart) +
@@ -427,6 +501,9 @@ class IslandView(context: Context) : FrameLayout(context) {
         round: Boolean = true,
         /** The app's colour: the card glows with it. */
         tint: Int? = null,
+        /** Progress 0..1 shown as a bar under the text; null = none. */
+        bar: Float? = null,
+        canReply: Boolean = false,
     ) {
         ensureVisible()
         stopMedia()
@@ -441,11 +518,44 @@ class IslandView(context: Context) : FrameLayout(context) {
         cSub.maxLines = 3
         cSub.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         cBars.visibility = View.GONE
-        progressBox.visibility = View.GONE
+        progressBox.visibility = if (bar != null) View.VISIBLE else View.GONE
+        times.visibility = View.GONE
+        if (bar != null) { progress.fraction = bar; progress.color = tint ?: Color.WHITE }
         controls.visibility = View.GONE
         callMode(ringing = false, inCall = false)
+        replyMode(canReply)
         card.layoutDirection = dirOf(title, text)
         openCard()
+    }
+
+    /** Shows the Reply chip (or the open text box while typing) on a message card. */
+    private fun replyMode(canReply: Boolean) {
+        if (!canReply && replying) stopReply()
+        replyBtn.visibility = if (canReply && !replying) View.VISIBLE else View.GONE
+        replyBox.visibility = if (canReply && replying) View.VISIBLE else View.GONE
+    }
+
+    /** Opens the text box and the keyboard (the window must already be focusable). */
+    fun startReply() {
+        replying = true
+        replyBtn.visibility = View.GONE
+        replyBox.visibility = View.VISIBLE
+        openCard()
+        replyEdit.requestFocus()
+        replyEdit.postDelayed({
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .showSoftInput(replyEdit, InputMethodManager.SHOW_IMPLICIT)
+        }, 150)
+    }
+
+    fun stopReply() {
+        if (!replying) return
+        replying = false
+        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(replyEdit.windowToken, 0)
+        replyEdit.setText("")
+        replyEdit.clearFocus()
+        replyBox.visibility = View.GONE
     }
 
     fun showMediaCard(art: Drawable?, m: IslandEvent.Media) {
@@ -463,8 +573,10 @@ class IslandView(context: Context) : FrameLayout(context) {
         sBars.playing = false
         progress.color = m.color
         progressBox.visibility = if (m.duration > 0) View.VISIBLE else View.GONE
+        times.visibility = View.VISIBLE
         controls.visibility = View.VISIBLE
         callMode(ringing = false, inCall = false)
+        replyMode(false)
         btnPlay.setImageResource(if (m.playing) R.drawable.ic_pause else R.drawable.ic_play)
         card.layoutDirection = dirOf(m.title, m.artist)
         glow(m.color)
@@ -522,6 +634,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         cBars.visibility = View.GONE
         progressBox.visibility = View.GONE
         controls.visibility = View.GONE
+        replyMode(false)
         card.layoutDirection = View.LAYOUT_DIRECTION_LTR
     }
 
@@ -536,6 +649,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         callMode(ringing = false, inCall = false, torch = true)
         progressBox.visibility = View.GONE
         controls.visibility = View.GONE
+        replyMode(false)
         torchLabel.text = label
         torchBar.visibility = if (max > 1) View.VISIBLE else View.GONE
         torchBar.max = max
@@ -588,6 +702,37 @@ class IslandView(context: Context) : FrameLayout(context) {
         updatePadding()
     }
 
+    /** A small dot left of the island while the camera (green) or microphone (orange) is in use; null hides it. */
+    fun setPrivacy(color: Int?) {
+        if (color == dotColor) return
+        dotColor = color
+        if (color != null) {
+            (dot.background as GradientDrawable).setColor(color)
+            if (dot.visibility != View.VISIBLE) {
+                dot.visibility = View.VISIBLE
+                dot.scaleX = 0f; dot.scaleY = 0f
+                dot.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(OvershootInterpolator(2f)).start()
+            }
+        } else {
+            dot.animate().scaleX(0f).scaleY(0f).setDuration(160).withEndAction {
+                if (dotColor == null) dot.visibility = View.GONE
+            }.start()
+        }
+        updatePadding()
+        syncDot()
+    }
+
+    private fun syncDot() {
+        if (dot.visibility != View.VISIBLE) return
+        val p = pill.layoutParams as LayoutParams
+        val big = card.visibility == View.VISIBLE
+        dot.alpha = if (big) 0f else 1f
+        val lp = dot.layoutParams as LayoutParams
+        lp.topMargin = p.topMargin + (p.height - lp.height) / 2
+        dot.layoutParams = lp
+        dot.translationX = -(p.width / 2f + px(9f))
+    }
+
     /** Shows [b] in the bubble beside the island (null hides it), popping in and out. */
     fun setBubble(b: Bubble?) {
         if (b == null) {
@@ -635,7 +780,8 @@ class IslandView(context: Context) : FrameLayout(context) {
 
     private fun updatePadding() {
         val size = max(idleH, px(34f))
-        val side = max(if (touchPad) px(44f) else 0, if (bubbleOn || bubble.visibility == View.VISIBLE) size + px(6f) else 0)
+        val side = maxOf(if (touchPad) px(44f) else 0, if (bubbleOn || bubble.visibility == View.VISIBLE) size + px(6f) else 0,
+            if (dotColor != null) px(18f) else 0)
         val layers = when {
             stack2.visibility == View.VISIBLE -> px(14f)
             stack.visibility == View.VISIBLE -> px(7f)
@@ -753,7 +899,7 @@ class IslandView(context: Context) : FrameLayout(context) {
             return
         }
         glowBg.colors = if (subtle) intArrayOf(
-            Color.BLACK,
+            islandColor,
             mix(color, 0.025f),
             mix(color, 0.07f),
             mix(color, 0.17f),
@@ -766,12 +912,15 @@ class IslandView(context: Context) : FrameLayout(context) {
         pill.background = glowBg
     }
 
-    /** [amount] of [color] over black. */
-    private fun mix(color: Int, amount: Float): Int = Color.rgb(
-        (Color.red(color) * amount).toInt(),
-        (Color.green(color) * amount).toInt(),
-        (Color.blue(color) * amount).toInt(),
-    )
+    /** [amount] of [color] over the island colour. */
+    private fun mix(color: Int, amount: Float): Int {
+        val b = islandColor
+        return Color.rgb(
+            (Color.red(b) + (Color.red(color) - Color.red(b)) * amount).toInt(),
+            (Color.green(b) + (Color.green(color) - Color.green(b)) * amount).toInt(),
+            (Color.blue(b) + (Color.blue(color) - Color.blue(b)) * amount).toInt(),
+        )
+    }
 
     private fun setIcon(d: Drawable?, sizeDp: Float, oval: Boolean) {
         cIcon.setBackgroundColor(Color.TRANSPARENT)
@@ -821,6 +970,7 @@ class IslandView(context: Context) : FrameLayout(context) {
                 glowBg.cornerRadius = r
                 pill.layoutParams = lp
                 syncStack()
+                syncDot()
             }
             start()
         }

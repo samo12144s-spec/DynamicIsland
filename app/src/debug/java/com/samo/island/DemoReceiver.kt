@@ -68,6 +68,36 @@ class DemoReceiver : BroadcastReceiver() {
                 )
             )
             "navgone" -> IslandBus.post(IslandEvent.NavGone("demo-nav"))
+            // Message with a working quick-reply action; the reply text is logged by ReplyLog.
+            "reply" -> {
+                val pi = android.app.PendingIntent.getBroadcast(c, 7, Intent(c, ReplyLog::class.java),
+                    android.app.PendingIntent.FLAG_MUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+                IslandBus.post(
+                    IslandEvent.Notif(
+                        title = "سارة", text = "شو رأيك نطلع بكرا؟",
+                        icon = c.applicationInfo.loadIcon(c.packageManager), intent = null, pkg = "demo.chat",
+                        app = "واتساب", appIcon = logo(c, i), color = Accent.fromIcon(logo(c, i)),
+                        reply = pi, replyInput = android.app.RemoteInput.Builder("text").setLabel("رد").build(),
+                    )
+                )
+            }
+            "timer" -> IslandBus.post(
+                IslandEvent.Live(
+                    key = "demo-timer", app = "الساعة", title = "مؤقت", text = "البيتزا", icon = logo(c, i),
+                    pkg = "com.google.android.deskclock", open = null,
+                    clock = System.currentTimeMillis() + i.getIntExtra("secs", 300) * 1000L, countDown = true,
+                )
+            )
+            "progress" -> IslandBus.post(
+                IslandEvent.Live(
+                    key = "demo-dl", app = "Chrome", title = "video.mp4", text = "12 MB من 30 MB", icon = logo(c, i),
+                    pkg = "com.android.chrome", open = null, progress = i.getIntExtra("pct", 40) / 100f,
+                    color = android.graphics.Color.parseColor("#4285F4"),
+                )
+            )
+            "livegone" -> IslandBus.post(IslandEvent.LiveGone(i.getStringExtra("key") ?: "demo-timer"))
+            "alert" -> IslandBus.post(IslandEvent.Alert(R.drawable.ic_headphones, android.graphics.Color.WHITE,
+                i.getStringExtra("title") ?: "Galaxy Buds2 Pro", i.getStringExtra("value") ?: "85%"))
         }
     }
 

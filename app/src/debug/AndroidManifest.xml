@@ -11,5 +11,6 @@
                 <action android:name="com.samo.island.DEMO" />
             </intent-filter>
         </receiver>
+        <receiver android:name=".ReplyLog" android:exported="false" />
     </application>
 </manifest>
