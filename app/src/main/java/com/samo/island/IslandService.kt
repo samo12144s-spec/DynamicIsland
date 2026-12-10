@@ -89,9 +89,29 @@ class IslandService : AccessibilityService() {
     }
 
     /** Redraws the call timer every second while a call is in progress. */
+    /** Seconds in a row that no app has held the audio in call mode. */
+    private var callQuiet = 0
+    /** A call we decided is over although its notification stayed: don't bring it back on its updates. */
+    private var endedCall: String? = null
+
     private val callTick = object : Runnable {
         override fun run() {
-            if (call?.ringing == false) { render(); h.postDelayed(this, 1000) }
+            val c = call ?: return
+            if (c.ringing) return
+            // Safety net: some apps leave their call notification behind after hanging up.
+            // During any call (phone or app) the audio is in call mode; 8 s without it means it's over.
+            val mode = (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).mode
+            callQuiet = if (mode == android.media.AudioManager.MODE_NORMAL) callQuiet + 1 else 0
+            if (callQuiet >= 8) {
+                endedCall = c.key
+                call = null
+                callQuiet = 0
+                if (focusKey == "call") focusKey = null
+                open = false
+                render()
+                return
+            }
+            render(); h.postDelayed(this, 1000)
         }
     }
 
@@ -301,11 +321,13 @@ class IslandService : AccessibilityService() {
                 media = null
                 render()
             }
-            is IslandEvent.Call -> {
+            is IslandEvent.Call -> if (e.ringing || e.key != endedCall) {
+                if (e.ringing) endedCall = null
                 val wasRinging = call?.ringing == true
                 call = e
                 if (!e.ringing && (wasRinging || focusKey == null)) focusKey = "call"   // just answered
                 h.removeCallbacks(callTick)
+                callQuiet = 0
                 if (!e.ringing) h.post(callTick) else render()
             }
             is IslandEvent.CallGone -> if (call?.key == e.key) {

@@ -143,6 +143,8 @@ class NotifListener : NotificationListenerService() {
         if (n.category == Notification.CATEGORY_CALL) {
             postCall(sbn, n); return
         }
+        // Some apps (Instagram, WhatsApp…) end a call by turning its notification into "Call ended".
+        if (sbn.key == callKey) callEnded(sbn.key)
         if (n.category == Notification.CATEGORY_NAVIGATION) {
             postNav(sbn, n); return
         }
@@ -265,6 +267,18 @@ class NotifListener : NotificationListenerService() {
         )
     }
 
+    /** The call notification we were showing is gone: show another call that's still up, or drop the call. */
+    private fun callEnded(key: String) {
+        callKey = null
+        IslandBus.post(IslandEvent.CallGone(key))
+        try {
+            activeNotifications?.firstOrNull {
+                it.key != key && it.packageName != packageName && it.notification?.category == Notification.CATEGORY_CALL
+            }?.let { postCall(it, it.notification) }
+        } catch (e: Exception) {
+        }
+    }
+
     private fun appName(pkg: String): String = try {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
     } catch (e: Exception) {
@@ -276,10 +290,7 @@ class NotifListener : NotificationListenerService() {
             navKey = null
             IslandBus.post(IslandEvent.NavGone(sbn.key))
         }
-        if (sbn.key == callKey) {
-            callKey = null
-            IslandBus.post(IslandEvent.CallGone(sbn.key))
-        }
+        if (sbn.key == callKey) callEnded(sbn.key)
         lastShown.remove(sbn.key)
     }
 
